@@ -77,6 +77,11 @@ abstract class SerialHelper @JvmOverloads constructor(
         mReadThread?.stopReading()
         mReadThread = null
 
+        destroySend()
+
+        mOutputStream = null
+        mInputStream = null
+
         mSerialPort?.close()
         mSerialPort = null
 
