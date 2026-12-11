@@ -91,7 +91,9 @@ abstract class SerialHelper @JvmOverloads constructor(
     fun send(bOutArray: ByteArray) {
         try {
             mOutputStream?.write(bOutArray)
-        } catch (_: IOException) {
+            mOutputStream?.flush()
+        } catch (e: IOException) {
+            e.printStackTrace()
         }
     }
 
