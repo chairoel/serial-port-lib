@@ -129,7 +129,7 @@ int set_serial_port(int baud, int databits, int parity, int stopbits, int flow, 
             options.c_cflag |= CRTSCTS;
             break;
         case 2:
-            options.c_cflag |= IXON | IXOFF | IXANY;
+            options.c_iflag |= IXON | IXOFF | IXANY;
             break;
     }
 
