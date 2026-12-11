@@ -34,5 +34,6 @@ class ReadThread(
     // 线程停止 (Thread Stop)
     fun stopReading() {
         readFlag = false
+        interrupt()
     }
 }
