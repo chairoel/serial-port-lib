@@ -268,6 +268,7 @@ JNIEXPORT jobject JNICALL Java_com_mascill_serialport_SerialPort_open
     if (speed == -1) {
         /* TODO: throw an exception */
         LOGE("Invalid baudrate");
+        close(fd);
         return NULL;
     }
     struct termios cfg;
