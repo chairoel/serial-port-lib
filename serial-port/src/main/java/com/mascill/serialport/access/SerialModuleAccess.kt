@@ -16,6 +16,11 @@ class SerialModuleAccess {
         result: (Boolean, String) -> Unit
     ) {
         try {
+            if (serialControl.isOpen) {
+                result(false, "Port is already open. Call close() first.")
+                return
+            }
+
             val port = "/dev/$portName"
             serialControl.setPort(port)
             serialControl.setBaudRate(baudRate)
