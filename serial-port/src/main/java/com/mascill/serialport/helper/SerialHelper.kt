@@ -181,6 +181,9 @@ abstract class SerialHelper @JvmOverloads constructor(
 
     fun setParity(parity: Int) {
         iParity = parity
+        if (_isOpen) {
+            mSerialPort?.setParity(parity)
+        }
     }
 
     // ------------------------------------------------------------------------

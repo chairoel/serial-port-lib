@@ -333,5 +333,76 @@ JNIEXPORT void JNICALL Java_com_mascill_serialport_SerialPort_close
 
 JNIEXPORT void JNICALL Java_com_mascill_serialport_SerialPort_setParity
         (JNIEnv *env, jobject thiz, jint parity) {
-    // TODO: implement setParity()
+    // Ambil file descriptor dari Java object (pola sama seperti close())
+    jclass SerialPortClass = (*env)->GetObjectClass(env, thiz);
+    jclass FileDescriptorClass = (*env)->FindClass(env, "java/io/FileDescriptor");
+
+    jfieldID mFdID = (*env)->GetFieldID(env, SerialPortClass, "mFd", "Ljava/io/FileDescriptor;");
+    jfieldID descriptorID = (*env)->GetFieldID(env, FileDescriptorClass, "descriptor", "I");
+
+    jobject mFd = (*env)->GetObjectField(env, thiz, mFdID);
+    if (mFd == NULL) {
+        LOGE("setParity: mFd is null (port not open?)");
+        return;
+    }
+    jint fd = (*env)->GetIntField(env, mFd, descriptorID);
+
+    LOGD("setParity(fd = %d, parity = %d)", fd, parity);
+
+    if (fd < 0) {
+        LOGE("setParity: invalid fd %d", fd);
+        return;
+    }
+
+    // Baca konfigurasi terminal saat ini supaya field lain (baud, databits, dll) tetap utuh
+    struct termios options;
+    if (tcgetattr(fd, &options) != 0) {
+        LOGE("setParity: tcgetattr failed");
+        return;
+    }
+
+    // Logic parity identik dengan set_serial_port()
+    switch (parity) {
+        case 0: // None
+            options.c_cflag &= ~PARENB;
+            options.c_cflag &= ~CMSPAR;
+            options.c_iflag &= ~INPCK;
+            break;
+        case 1: // Even
+            options.c_cflag |= PARENB;
+            options.c_cflag &= ~PARODD;
+            options.c_cflag &= ~CMSPAR;
+            options.c_iflag |= INPCK;
+            break;
+        case 2: // Odd
+            options.c_cflag |= (PARODD | PARENB);
+            options.c_cflag &= ~CMSPAR;
+            options.c_iflag |= INPCK;
+            break;
+        case 3: // Mark
+            options.c_cflag |= PARENB | CMSPAR | PARODD;
+            options.c_iflag |= INPCK;
+            break;
+        case 4: // Space
+            options.c_cflag |= PARENB | CMSPAR;
+            options.c_cflag &= ~PARODD;
+            options.c_iflag |= INPCK;
+            break;
+        default: // None (fallback)
+            LOGE("setParity: unknown parity value %d, defaulting to None", parity);
+            options.c_cflag &= ~PARENB;
+            options.c_cflag &= ~CMSPAR;
+            options.c_iflag &= ~INPCK;
+            break;
+    }
+
+    // Buang data di input buffer yang diterima dengan parity lama
+    tcflush(fd, TCIFLUSH);
+
+    if (tcsetattr(fd, TCSANOW, &options) != 0) {
+        LOGE("setParity: tcsetattr failed");
+        return;
+    }
+
+    LOGD("setParity: parity set to %d successfully", parity);
 }

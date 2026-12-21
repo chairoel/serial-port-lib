@@ -16,7 +16,7 @@
 | 5 | Medium | `SerialModuleAccess.kt` | ✅ Fixed | `connect()` abaikan return value |
 | 6 | Medium | `SerialPort.c` | ✅ Fixed | `ctrlbits` uninitialized + ioctl tidak dicek |
 | 7 | High | `SerialPort.c` | ✅ Fixed | Global `fd` tidak thread-safe |
-| 8 | Low | `SerialPort.c` | ❌ Open | `setParity()` native kosong (TODO) |
+| 8 | Low | `SerialPort.c` | ✅ Fixed | `setParity()` native kosong (TODO) |
 | 9 | Low | `SerialModuleAccess.kt` | ❌ Open | Log debug rusak (`"$"`) |
 | 10 | Info | `SerialHelper.kt` | ✅ Fixed | `send()` menelan exception + tidak flush |
 | 11 | Low | `SerialPort.c` | ✅ Fixed | `case 6` menggunakan `CS5` (seharusnya `CS6`) |
@@ -226,23 +226,50 @@
 
 ### Bug 8 — setParity() native kosong (TODO)
 
-- **File:** `SerialPort.c` line 328-331
-- **Status:** ❌ Open
+- **File:** `SerialPort.c` (`Java_..._SerialPort_setParity`),
+  `SerialHelper.kt` (`setParity()`)
+- **Status:** ✅ Fixed
 - **Terpicu di production?** Tidak — tidak ada kode yang memanggil native
   `SerialPort.setParity()` setelah port dibuka
-- **Masalah:**
+- **Masalah (sebelumnya):**
   `Java_com_mascill_serialport_SerialPort_setParity` dideklarasikan di
   Kotlin sebagai `external fun setParity(parity: Int)` tapi implementasi
   native-nya kosong (`// TODO`). Memanggil method ini tidak akan error
-  tapi juga tidak melakukan apa-apa.
-- **Penanganan yang direkomendasikan:**
-  Implementasikan fungsinya: baca fd dari Java object (pola sama seperti
-  `close()`), modifikasi termios parity flags, lalu apply via `tcsetattr`.
-  Atau hapus deklarasi `external fun setParity()` dari `SerialPort.kt`
-  jika runtime parity change tidak diperlukan.
+  tapi juga tidak melakukan apa-apa. Selain itu `SerialHelper.setParity()`
+  hanya menyimpan field `iParity`, sehingga mengubah parity saat port
+  terbuka tidak berpengaruh ke hardware.
+- **Penanganan (sudah diterapkan, Opsi A):**
+  1. Native `setParity()`: baca fd dari field `mFd` (pola `close()`), cek
+     `mFd == NULL` dan `fd < 0`, `tcgetattr`, ubah flag parity (logic sama
+     dengan `set_serial_port()`; nilai tidak dikenal → None + `LOGE`),
+     `tcflush(TCIFLUSH)`, lalu `tcsetattr(TCSANOW)`.
+  2. `SerialHelper.setParity()`: tetap set `iParity`, dan jika `_isOpen`
+     panggil `mSerialPort?.setParity(parity)`.
+  ```kotlin
+  fun setParity(parity: Int) {
+      iParity = parity
+      if (_isOpen) {
+          mSerialPort?.setParity(parity)
+      }
+  }
+  ```
 - **Alasan:**
   Method publik yang no-op bisa menjebak user library — mereka percaya
-  parity berubah padahal tidak. Implementasi atau penghapusan lebih jujur.
+  parity berubah padahal tidak. Opsi hapus API adalah breaking change untuk
+  library publik, sedangkan logic parity dan pola JNI sudah ada.
+- **Hasil uji di A10ST** (`/dev/ttysWK3`, dibaca via `stty -a`): 18 dari 18
+  pengecekan lulus — parity none/even/odd/mark/space berpindah dengan benar
+  saat port terbuka, baud (9600), databits (8), dan stopbits (1) tidak
+  berubah, port lain tidak terpengaruh, nilai invalid (99, -1) fallback ke
+  none tanpa crash, `setParity()` setelah `close()` tidak crash, dan
+  `SerialHelper` berperilaku sesuai matriks (sebelum open hanya field,
+  saat open langsung ke hardware). Belum teruji: kecocokan dengan perangkat
+  lawan nyata (tidak ada loopback). Log `LOGD` tidak muncul di logcat
+  perangkat ini (kemungkinan level debug difilter).
+- **Catatan:** `SerialPort.setParity()` yang dipanggil langsung setelah
+  `close()` memakai angka fd lama; lewat `SerialHelper` ini aman karena ada
+  guard `_isOpen`.
+- **Detail lengkap:** lihat `PLAN_BUG8.md`.
 
 ---
 
