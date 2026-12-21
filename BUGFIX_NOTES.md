@@ -1,0 +1,320 @@
+# Serial Port Library — Bug Report & Fix Notes
+
+> Dokumen ini mencatat semua temuan bug pada library `serial-port`,
+> status perbaikan, cara penanganan, dan alasan teknis di baliknya.
+
+---
+
+## Daftar Temuan
+
+| # | Severity | File | Status | Ringkasan |
+|---|----------|------|--------|-----------|
+| 1 | High | `SerialPort.c` | ✅ Fixed | fd leak saat baudrate invalid |
+| 2 | Low | `SerialPort.c` | ✅ Fixed | XON/XOFF di-set ke `c_cflag` bukan `c_iflag` |
+| 3 | Medium | `ReadThread.kt` | ✅ Fixed | `stopReading()` tidak bisa unblock thread |
+| 4 | High | `SerialHelper.kt` | ✅ Fixed | `open()` dipanggil dua kali → fd leak |
+| 5 | Medium | `SerialModuleAccess.kt` | ✅ Fixed | `connect()` abaikan return value |
+| 6 | Medium | `SerialPort.c` | ✅ Fixed | `ctrlbits` uninitialized + ioctl tidak dicek |
+| 7 | High | `SerialPort.c` | ❌ Open | Global `fd` tidak thread-safe |
+| 8 | Low | `SerialPort.c` | ❌ Open | `setParity()` native kosong (TODO) |
+| 9 | Low | `SerialModuleAccess.kt` | ❌ Open | Log debug rusak (`"$"`) |
+| 10 | Info | `SerialHelper.kt` | ✅ Fixed | `send()` menelan exception + tidak flush |
+| 11 | Low | `SerialPort.c` | ✅ Fixed | `case 6` menggunakan `CS5` (seharusnya `CS6`) |
+| 12 | Medium | `SerialHelper.kt` | ✅ Fixed | `close()` tidak menghentikan SendThread |
+
+---
+
+## Detail Per Bug
+
+### Bug 1 — fd leak saat baudrate invalid
+
+- **File:** `SerialPort.c` line 265-270
+- **Status:** ✅ Fixed
+- **Masalah:**
+  Saat `getBaudrate()` mengembalikan `-1` (baudrate tidak valid), kode langsung
+  `return NULL` tanpa menutup file descriptor yang sudah dibuka di `open()`.
+  Ini menyebabkan fd bocor di level OS.
+- **Penanganan:**
+  Tambahkan `close(fd);` sebelum `return NULL`.
+- **Alasan:**
+  Setiap `open()` syscall yang berhasil harus dipasangkan dengan `close()`.
+  Tanpa itu, fd menumpuk dan akhirnya proses kehabisan file descriptor
+  (Linux default limit 1024 per proses).
+
+---
+
+### Bug 2 — XON/XOFF di-set ke field yang salah
+
+- **File:** `SerialPort.c` line 131
+- **Status:** ✅ Fixed
+- **Masalah:**
+  `IXON`, `IXOFF`, `IXANY` di-set ke `options.c_cflag`, padahal flag ini
+  didefinisikan oleh POSIX sebagai bit di `c_iflag` (input flags).
+  Menulis ke `c_cflag` menyebabkan: (a) software flow control tidak aktif
+  karena kernel hanya membaca flag ini dari `c_iflag`, dan (b) bit random
+  di `c_cflag` berubah tanpa sengaja.
+- **Penanganan:**
+  Ganti `options.c_cflag` menjadi `options.c_iflag`.
+- **Alasan:**
+  Kernel Linux membaca XON/XOFF flag dari `c_iflag`, bukan `c_cflag`.
+  `CRTSCTS` (hardware flow control) memang di `c_cflag` karena mengontrol
+  hardware pin, tapi `IXON`/`IXOFF` adalah input processing flag.
+- **Catatan:** Bug ini dormant — `flow` selalu di-pass `0` sehingga `case 2`
+  tidak pernah dieksekusi.
+
+---
+
+### Bug 3 — ReadThread hang saat stopReading()
+
+- **File:** `ReadThread.kt` line 36-38
+- **Status:** ✅ Fixed
+- **Masalah:**
+  `stopReading()` hanya menyetel `readFlag = false`, tapi thread bisa
+  sedang terblokir di `input.read(buffer)` (blocking call). Thread tidak
+  akan memeriksa `readFlag` sampai `read()` mengembalikan data.
+- **Penanganan:**
+  Tambahkan `interrupt()` di `stopReading()`.
+- **Alasan:**
+  `interrupt()` akan menyebabkan `sleep(50)` melempar
+  `InterruptedException`, yang ditangkap oleh `catch (e: Throwable)` dan
+  thread keluar. Untuk `read()` yang sedang blocking, penutupan fd oleh
+  `SerialHelper.close()` akan memaksa `read()` throw IOException.
+
+---
+
+### Bug 4 — open() dipanggil dua kali menyebabkan resource leak
+
+- **File:** `SerialHelper.kt` line 45-47
+- **Status:** ✅ Fixed
+- **Masalah:**
+  Jika `open()` dipanggil saat port sudah terbuka, `mSerialPort` di-overwrite
+  dengan instance baru tanpa menutup yang lama. File descriptor lama bocor.
+- **Penanganan:**
+  Tambahkan guard di awal `open()`:
+  ```kotlin
+  if (_isOpen) {
+      throw IllegalStateException("Port already open. Call close() first.")
+  }
+  ```
+- **Alasan:**
+  Explicit error lebih baik daripada silent resource leak. User mendapat
+  pesan jelas bahwa mereka harus `close()` dulu.
+
+---
+
+### Bug 5 — connect() mengabaikan return value
+
+- **File:** `SerialModuleAccess.kt` line 27-29
+- **Status:** ✅ Fixed
+- **Masalah:**
+  `setPort()` dan `setBaudRate()` mengembalikan `false` jika port sudah
+  terbuka (parameter tidak berubah). Tapi `connect()` tidak memeriksa ini.
+  User bisa mendapat callback `result(true, "Connected")` padahal parameter
+  yang aktif bukan yang baru diminta.
+- **Penanganan:**
+  Tambahkan guard `serialControl.isOpen` di awal `connect()`.
+- **Alasan:**
+  Mencegah reconnect tanpa close, menghindari state yang "diam-diam salah".
+  Sekarang user mendapat pesan error yang jelas.
+
+---
+
+### Bug 6 — ctrlbits tidak diinisialisasi + ioctl tidak dicek
+
+- **File:** `SerialPort.c` line 220-238 (blok "RTS control" di `set_serial_port()`)
+- **Status:** ✅ Fixed
+- **Terpicu di production?** Ya — setiap kali `open()` dipanggil
+  (`set_serial_port(..., 0, 0)` → `rts_value = 0`)
+- **Kapan benar-benar berdampak?** Hanya jika `ioctl(TIOCMGET)` gagal,
+  misalnya USB-to-serial adapter yang tidak mendukung modem control
+  (CH340/CH341 di kernel Android lama), adapter tercabut saat `open()`,
+  atau SELinux yang memblok ioctl. Pada port serial bawaan SoC biasanya
+  sukses sehingga bug ini jarang terlihat.
+- **Masalah (sebelumnya):**
+  `int ctrlbits;` tidak diinisialisasi (garbage value dari stack). Jika
+  `ioctl(fd, TIOCMGET, &ctrlbits)` gagal, `ctrlbits` tetap garbage.
+  Kemudian garbage ini dimodifikasi dan ditulis ke hardware via `TIOCMSET`,
+  yang bisa menyetel modem control lines (DTR, RTS, loopback, dll.) ke
+  state random.
+- **Penanganan (sudah diterapkan):**
+  ```c
+  int ctrlbits = 0;
+  if (1 == rts_value) {
+      if (ioctl(fd, TIOCMGET, &ctrlbits) == 0) {
+          ctrlbits &= ~TIOCM_RTS;
+          ioctl(fd, TIOCMSET, &ctrlbits);
+      } else {
+          LOGE("TIOCMGET failed for RTS disable");
+      }
+  } else if (0 == rts_value) {
+      if (ioctl(fd, TIOCMGET, &ctrlbits) == 0) {
+          ctrlbits |= TIOCM_RTS;
+          ioctl(fd, TIOCMSET, &ctrlbits);
+      } else {
+          LOGE("TIOCMGET failed for RTS enable");
+      }
+  }
+  ```
+- **Alasan:**
+  - `int ctrlbits = 0` → safety net, jika ada code path yang terlewat,
+    minimal nilainya 0 bukan garbage dari stack.
+  - `if (ioctl(...) == 0)` → hanya lanjutkan modifikasi jika `TIOCMGET`
+    berhasil. Saat gagal, skip lebih aman daripada menulis garbage ke
+    hardware yang bisa mengganggu sinyal DTR/RTS/loopback.
+  - `else { LOGE(...) }` → kegagalan tidak silent, muncul di logcat
+    (`adb logcat -s serial:E`).
+  - Behavior saat ioctl sukses **identik** dengan kode lama (zero-risk fix).
+- **Catatan:** Masih memakai global `fd`. Jika Bug 7 dikerjakan, ganti
+  menjadi `file_fd` (parameter fungsi).
+- **Detail lengkap:** lihat `PLAN_BUG6.md`.
+
+---
+
+### Bug 7 — Global fd tidak thread-safe untuk multi-port
+
+- **File:** `SerialPort.c` line 35, 106, 254, 293
+- **Status:** ❌ Open
+- **Terpicu di production?** Tidak (single-port, selalu close sebelum re-open)
+- **Masalah:**
+  `int fd;` adalah global variable. Jika dua `SerialPort` dibuka bersamaan
+  (atau berurutan tanpa close), `fd` global tertimpa. `set_serial_port()`
+  menggunakan `fd` global, sehingga konfigurasi bisa diterapkan ke port
+  yang salah.
+- **Penanganan yang direkomendasikan:**
+  1. Ubah `set_serial_port()` agar menerima fd sebagai parameter:
+     ```c
+     static int set_serial_port(int file_fd, int baud, int databits,
+                                int parity, int stopbits, int flow,
+                                int rts_value) {
+         // gunakan file_fd di semua tempat, bukan fd global
+     }
+     ```
+  2. Di `open()`, jadikan `fd` sebagai local variable:
+     ```c
+     int fd = open(path_utf, O_RDWR);  // lokal, bukan global
+     ```
+  3. Pass fd saat pemanggilan:
+     ```c
+     set_serial_port(fd, baudrate, 8, parity, 1, 0, 0);
+     ```
+  4. Hapus `int fd;` global di line 35.
+- **Alasan:**
+  Setiap pemanggilan `open()` punya fd sendiri di stack, sepenuhnya
+  thread-safe. Tidak ada shared mutable state antar instance.
+
+---
+
+### Bug 8 — setParity() native kosong (TODO)
+
+- **File:** `SerialPort.c` line 328-331
+- **Status:** ❌ Open
+- **Terpicu di production?** Tidak — tidak ada kode yang memanggil native
+  `SerialPort.setParity()` setelah port dibuka
+- **Masalah:**
+  `Java_com_mascill_serialport_SerialPort_setParity` dideklarasikan di
+  Kotlin sebagai `external fun setParity(parity: Int)` tapi implementasi
+  native-nya kosong (`// TODO`). Memanggil method ini tidak akan error
+  tapi juga tidak melakukan apa-apa.
+- **Penanganan yang direkomendasikan:**
+  Implementasikan fungsinya: baca fd dari Java object (pola sama seperti
+  `close()`), modifikasi termios parity flags, lalu apply via `tcsetattr`.
+  Atau hapus deklarasi `external fun setParity()` dari `SerialPort.kt`
+  jika runtime parity change tidak diperlukan.
+- **Alasan:**
+  Method publik yang no-op bisa menjebak user library — mereka percaya
+  parity berubah padahal tidak. Implementasi atau penghapusan lebih jujur.
+
+---
+
+### Bug 9 — Log debug rusak di SerialModuleAccess
+
+- **File:** `SerialModuleAccess.kt` line 79
+- **Status:** ❌ Open
+- **Masalah:**
+  ```kotlin
+  Log.d("TAG", "getListPort commandResult: $")
+  ```
+  Dua masalah: (a) tag pakai string literal `"TAG"` bukan constant `TAG`
+  dari companion object, dan (b) `$` di akhir string — string template
+  yang belum selesai, hanya mencetak tanda `$` literal.
+- **Penanganan:**
+  Hapus line ini (log debug tidak diperlukan di production), atau perbaiki
+  tag dan string template-nya.
+- **Alasan:**
+  Log yang tidak berguna menambah noise di logcat.
+
+---
+
+### Bug 10 — send() menelan exception + tidak flush
+
+- **File:** `SerialHelper.kt` line 91-97
+- **Status:** ✅ Fixed
+- **Masalah (sebelumnya):**
+  `catch (_: IOException)` — exception sepenuhnya ditelan tanpa logging.
+  Dan tidak ada `flush()` setelah `write()`.
+- **Penanganan:**
+  Ditambahkan `mOutputStream?.flush()` dan `e.printStackTrace()` untuk
+  logging minimal.
+- **Saran tambahan:**
+  Ganti `e.printStackTrace()` dengan `Log.e(TAG, "send failed", e)` agar
+  muncul di logcat dengan tag yang bisa difilter.
+
+---
+
+### Bug 11 — case 6 menggunakan CS5 (seharusnya CS6)
+
+- **File:** `SerialPort.c` line 141-142
+- **Status:** ✅ Fixed
+- **Terpicu di production?** Tidak — `databits` selalu di-pass `8` dari
+  `set_serial_port(baudrate, 8, parity, 1, 0, 0)` sehingga `case 6`
+  tidak pernah dieksekusi.
+- **Masalah (sebelumnya):**
+  ```c
+  case 6:
+      options.c_cflag |= CS5;  // ← salah, harusnya CS6
+  ```
+  Pola switch: `case N` seharusnya menggunakan `CSN`. Semua case lain benar
+  (`case 5` → `CS5`, `case 7` → `CS7`, `case 8` → `CS8`), hanya `case 6`
+  yang salah.
+- **Penanganan:**
+  Ganti `CS5` menjadi `CS6`:
+  ```c
+  case 6:
+      options.c_cflag |= CS6;
+  ```
+- **Alasan:**
+  `CS5`, `CS6`, `CS7`, `CS8` adalah bitmask yang menentukan jumlah data
+  bits per karakter. Jika user memilih 6 data bits tapi `CS5` yang di-set,
+  hardware akan dikonfigurasi untuk 5 data bits — menyebabkan data corrupt
+  karena 1 bit dari setiap byte terpotong.
+
+---
+
+### Bug 12 — close() tidak menghentikan SendThread
+
+- **File:** `SerialHelper.kt` line 80
+- **Status:** ✅ Fixed
+- **Masalah (sebelumnya):**
+  Saat `close()` dipanggil, `ReadThread` dihentikan via `stopReading()`
+  tapi `SendThread` tidak di-destroy. Thread tetap hidup di background,
+  menyebabkan thread leak dan potensi crash saat mencoba menulis ke
+  stream yang sudah ditutup.
+- **Penanganan:**
+  Tambahkan `destroySend()` di `close()` sebelum membersihkan stream:
+  ```kotlin
+  fun close() {
+      mReadThread?.stopReading()
+      mReadThread = null
+
+      destroySend()           // ← ditambahkan
+
+      mOutputStream = null
+      mInputStream = null
+      ...
+  }
+  ```
+- **Alasan:**
+  `destroySend()` memanggil `killThread()` lalu `resumeThread()` untuk
+  membangunkan thread dari `wait()`, sehingga loop bisa keluar. Tanpa ini,
+  SendThread yang sedang `wait()` (dalam mode pause) tidak akan pernah
+  berhenti — bahkan setelah port ditutup.

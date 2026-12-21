@@ -124,7 +124,6 @@ int set_serial_port(int baud, int databits, int parity, int stopbits, int flow, 
         case 0:
             options.c_cflag &= ~CRTSCTS;
             break;
-
         case 1:
             options.c_cflag |= CRTSCTS;
             break;
@@ -166,7 +165,6 @@ int set_serial_port(int baud, int databits, int parity, int stopbits, int flow, 
             options.c_cflag &= ~CSTOPB;
             break;
     }
-
 
 
     LOGE("parity = %d\n", parity);
@@ -220,17 +218,23 @@ int set_serial_port(int baud, int databits, int parity, int stopbits, int flow, 
     }
 
     //RTS control
-    int ctrlbits;
+    int ctrlbits = 0;
 
     if (1 == rts_value) {
         //set RTS enable
-        ioctl(fd, TIOCMGET, &ctrlbits);
-        ctrlbits &= ~TIOCM_RTS;
-        ioctl(fd, TIOCMSET, &ctrlbits);
+        if (ioctl(fd, TIOCMGET, &ctrlbits) == 0) {
+            ctrlbits &= ~TIOCM_RTS;
+            ioctl(fd, TIOCMSET, &ctrlbits);
+        } else {
+            LOGE("TIOCMGET failed for RTS disable");
+        }
     } else if (0 == rts_value) {
-        ioctl(fd, TIOCMGET, &ctrlbits);
-        ctrlbits |= TIOCM_RTS;//send enable
-        ioctl(fd, TIOCMSET, &ctrlbits);
+        if (ioctl(fd, TIOCMGET, &ctrlbits) == 0) {
+            ctrlbits |= TIOCM_RTS;//send enable
+            ioctl(fd, TIOCMSET, &ctrlbits);
+        } else {
+            LOGE("TIOCMGET failed for RTS enable");
+        }
     }
 
     return 0;
