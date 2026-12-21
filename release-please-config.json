@@ -1,7 +1,17 @@
 {
-  "release-type": "simple",
-  "include-component-in-tag": false,
-  "extra-files": ["gradle.properties"],
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "include-component-in-tag": false,
+      "extra-files": ["gradle.properties"],
+      "exclude-paths": [
+        "sample-app",
+        "docs",
+        "README.md",
+        "LICENSE"
+      ]
+    }
+  },
   "changelog-sections": [
     { "type": "feat", "section": "Features", "hidden": false },
     { "type": "fix", "section": "Bug Fixes", "hidden": false },

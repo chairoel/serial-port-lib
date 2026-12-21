@@ -5,12 +5,49 @@ on:
   push:
     branches: [master]
 
+permissions:
+  contents: read
+  pull-requests: read
+
 jobs:
-  build:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      library: ${{ steps.filter.outputs.library }}
+      sample: ${{ steps.filter.outputs.sample }}
+      shared_build: ${{ steps.filter.outputs.shared_build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # paths-filter needs the previous commit on master pushes
+          fetch-depth: 2
+
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          # Compare master pushes against the previous commit on the same branch
+          base: ${{ github.ref }}
+          filters: |
+            library:
+              - "serial-port/**"
+              - "jitpack.yml"
+              - ".github/workflows/ci.yml"
+            shared_build:
+              - "gradle/**"
+              - "gradlew"
+              - "gradlew.bat"
+              - "settings.gradle.kts"
+              - "build.gradle.kts"
+              - "gradle.properties"
+            sample:
+              - "sample-app/**"
+
+  library:
+    needs: changes
+    if: needs.changes.outputs.library == 'true' || needs.changes.outputs.shared_build == 'true'
     runs-on: ubuntu-latest
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
-
     steps:
       - uses: actions/checkout@v4
 
@@ -20,11 +57,9 @@ jobs:
           java-version: "17"
           cache: gradle
 
-      # Accept SDK licenses
       - name: Accept Android SDK licenses
         run: yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses
 
-      # Install required SDK/NDK/CMake versions for the build
       - name: Install Android SDK components
         run: |
           "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" \
@@ -33,6 +68,62 @@ jobs:
             "cmake;3.22.1" \
             "ndk;28.0.12433566"
 
-      # Build LIBRARY module only (avoid building the sample app)
       - name: Build library (release)
         run: ./gradlew :serial-port:clean :serial-port:assembleRelease
+
+  sample-app:
+    needs: changes
+    if: needs.changes.outputs.sample == 'true' || needs.changes.outputs.library == 'true' || needs.changes.outputs.shared_build == 'true'
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Accept Android SDK licenses
+        run: yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses
+
+      - name: Install Android SDK components
+        run: |
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" \
+            "build-tools;34.0.0" \
+            "cmake;3.22.1" \
+            "ndk;28.0.12433566"
+
+      - name: Build sample app (debug)
+        run: ./gradlew :sample-app:assembleDebug
+
+  ci-ok:
+    needs: [changes, library, sample-app]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Evaluate CI result
+        run: |
+          echo "changes=${{ needs.changes.result }}"
+          echo "library=${{ needs.library.result }}"
+          echo "sample-app=${{ needs.sample-app.result }}"
+
+          if [ "${{ needs.changes.result }}" != "success" ]; then
+            echo "Path detection failed"
+            exit 1
+          fi
+
+          if [ "${{ needs.library.result }}" = "failure" ] || [ "${{ needs.library.result }}" = "cancelled" ]; then
+            echo "Library job failed"
+            exit 1
+          fi
+
+          if [ "${{ needs.sample-app.result }}" = "failure" ] || [ "${{ needs.sample-app.result }}" = "cancelled" ]; then
+            echo "Sample app job failed"
+            exit 1
+          fi
+
+          echo "CI finished without failed build jobs"

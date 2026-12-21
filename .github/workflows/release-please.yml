@@ -16,7 +16,7 @@ jobs:
       - name: Release Please
         uses: googleapis/release-please-action@v4
         with:
-          release-type: simple
-          # baca config default di file repo (lihat langkah b)
-          # config-file dan manifest-file pakai default:
-          #   release-please-config.json & .release-please-manifest.json
+          # Jangan set release-type di sini. Input itu membuat action
+          # mengabaikan release-please-config.json dan .release-please-manifest.json.
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
