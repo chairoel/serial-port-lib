@@ -32,7 +32,6 @@ static const char *TAG = "serial";
 #define LOGE(fmt, args...) __android_log_print(ANDROID_LOG_ERROR, TAG, fmt, ##args)
 
 #define MSM_ENABLE_CLOCK 0x5441
-int fd;
 
 static speed_t getBaudrate(jint baudrate) {
     switch (baudrate) {
@@ -103,15 +102,15 @@ static speed_t getBaudrate(jint baudrate) {
     }
 }
 
-int set_serial_port(int baud, int databits, int parity, int stopbits, int flow, int rts_value) {
+static int set_serial_port(int file_fd, int baud, int databits, int parity, int stopbits, int flow, int rts_value) {
     //
     struct termios options;
 
-    if (ioctl(fd, MSM_ENABLE_CLOCK, 2) < 0) {
+    if (ioctl(file_fd, MSM_ENABLE_CLOCK, 2) < 0) {
         LOGE("ioctl msm enable clock error \n");
     }
 
-    if (tcgetattr(fd, &options) != 0) {
+    if (tcgetattr(file_fd, &options) != 0) {
         LOGE("SetupSerial 1");
         return -1;
     }
@@ -124,12 +123,11 @@ int set_serial_port(int baud, int databits, int parity, int stopbits, int flow, 
         case 0:
             options.c_cflag &= ~CRTSCTS;
             break;
-
         case 1:
             options.c_cflag |= CRTSCTS;
             break;
         case 2:
-            options.c_cflag |= IXON | IXOFF | IXANY;
+            options.c_iflag |= IXON | IXOFF | IXANY;
             break;
     }
 
@@ -139,7 +137,7 @@ int set_serial_port(int baud, int databits, int parity, int stopbits, int flow, 
             options.c_cflag |= CS5;
             break;
         case 6:
-            options.c_cflag |= CS5;
+            options.c_cflag |= CS6;
             break;
         case 7:
             options.c_cflag |= CS7;
@@ -166,7 +164,6 @@ int set_serial_port(int baud, int databits, int parity, int stopbits, int flow, 
             options.c_cflag &= ~CSTOPB;
             break;
     }
-
 
 
     LOGE("parity = %d\n", parity);
@@ -212,25 +209,31 @@ int set_serial_port(int baud, int databits, int parity, int stopbits, int flow, 
     options.c_cc[VTIME] = 1; /* ????????1*(1/10)s */
     options.c_cc[VMIN] = 1;  /* ??????????1 */
 
-    tcflush(fd, TCIFLUSH);
+    tcflush(file_fd, TCIFLUSH);
 
-    if (tcsetattr(fd, TCSANOW, &options) != 0) {
+    if (tcsetattr(file_fd, TCSANOW, &options) != 0) {
         LOGE("com set error!\n");
         return -1;
     }
 
     //RTS control
-    int ctrlbits;
+    int ctrlbits = 0;
 
     if (1 == rts_value) {
         //set RTS enable
-        ioctl(fd, TIOCMGET, &ctrlbits);
-        ctrlbits &= ~TIOCM_RTS;
-        ioctl(fd, TIOCMSET, &ctrlbits);
+        if (ioctl(file_fd, TIOCMGET, &ctrlbits) == 0) {
+            ctrlbits &= ~TIOCM_RTS;
+            ioctl(file_fd, TIOCMSET, &ctrlbits);
+        } else {
+            LOGE("TIOCMGET failed for RTS disable");
+        }
     } else if (0 == rts_value) {
-        ioctl(fd, TIOCMGET, &ctrlbits);
-        ctrlbits |= TIOCM_RTS;//send enable
-        ioctl(fd, TIOCMSET, &ctrlbits);
+        if (ioctl(file_fd, TIOCMGET, &ctrlbits) == 0) {
+            ctrlbits |= TIOCM_RTS;//send enable
+            ioctl(file_fd, TIOCMSET, &ctrlbits);
+        } else {
+            LOGE("TIOCMGET failed for RTS enable");
+        }
     }
 
     return 0;
@@ -249,6 +252,7 @@ JNIEXPORT jobject JNICALL Java_com_mascill_serialport_SerialPort_open
     jobject mFileDescriptor;
 
     /* Opening device */
+    int fd;
     {
         jboolean iscopy;
         const char *path_utf = (*env)->GetStringUTFChars(env, path, &iscopy);
@@ -268,6 +272,7 @@ JNIEXPORT jobject JNICALL Java_com_mascill_serialport_SerialPort_open
     if (speed == -1) {
         /* TODO: throw an exception */
         LOGE("Invalid baudrate");
+        close(fd);
         return NULL;
     }
     struct termios cfg;
@@ -291,7 +296,7 @@ JNIEXPORT jobject JNICALL Java_com_mascill_serialport_SerialPort_open
     }
 
     if (flags) {
-        set_serial_port(baudrate, 8, parity, 1, 0, 0);
+        set_serial_port(fd, baudrate, 8, parity, 1, 0, 0);
     }
 
     /* Create a corresponding file descriptor */
@@ -328,5 +333,76 @@ JNIEXPORT void JNICALL Java_com_mascill_serialport_SerialPort_close
 
 JNIEXPORT void JNICALL Java_com_mascill_serialport_SerialPort_setParity
         (JNIEnv *env, jobject thiz, jint parity) {
-    // TODO: implement setParity()
+    // Ambil file descriptor dari Java object (pola sama seperti close())
+    jclass SerialPortClass = (*env)->GetObjectClass(env, thiz);
+    jclass FileDescriptorClass = (*env)->FindClass(env, "java/io/FileDescriptor");
+
+    jfieldID mFdID = (*env)->GetFieldID(env, SerialPortClass, "mFd", "Ljava/io/FileDescriptor;");
+    jfieldID descriptorID = (*env)->GetFieldID(env, FileDescriptorClass, "descriptor", "I");
+
+    jobject mFd = (*env)->GetObjectField(env, thiz, mFdID);
+    if (mFd == NULL) {
+        LOGE("setParity: mFd is null (port not open?)");
+        return;
+    }
+    jint fd = (*env)->GetIntField(env, mFd, descriptorID);
+
+    LOGD("setParity(fd = %d, parity = %d)", fd, parity);
+
+    if (fd < 0) {
+        LOGE("setParity: invalid fd %d", fd);
+        return;
+    }
+
+    // Baca konfigurasi terminal saat ini supaya field lain (baud, databits, dll) tetap utuh
+    struct termios options;
+    if (tcgetattr(fd, &options) != 0) {
+        LOGE("setParity: tcgetattr failed");
+        return;
+    }
+
+    // Logic parity identik dengan set_serial_port()
+    switch (parity) {
+        case 0: // None
+            options.c_cflag &= ~PARENB;
+            options.c_cflag &= ~CMSPAR;
+            options.c_iflag &= ~INPCK;
+            break;
+        case 1: // Even
+            options.c_cflag |= PARENB;
+            options.c_cflag &= ~PARODD;
+            options.c_cflag &= ~CMSPAR;
+            options.c_iflag |= INPCK;
+            break;
+        case 2: // Odd
+            options.c_cflag |= (PARODD | PARENB);
+            options.c_cflag &= ~CMSPAR;
+            options.c_iflag |= INPCK;
+            break;
+        case 3: // Mark
+            options.c_cflag |= PARENB | CMSPAR | PARODD;
+            options.c_iflag |= INPCK;
+            break;
+        case 4: // Space
+            options.c_cflag |= PARENB | CMSPAR;
+            options.c_cflag &= ~PARODD;
+            options.c_iflag |= INPCK;
+            break;
+        default: // None (fallback)
+            LOGE("setParity: unknown parity value %d, defaulting to None", parity);
+            options.c_cflag &= ~PARENB;
+            options.c_cflag &= ~CMSPAR;
+            options.c_iflag &= ~INPCK;
+            break;
+    }
+
+    // Buang data di input buffer yang diterima dengan parity lama
+    tcflush(fd, TCIFLUSH);
+
+    if (tcsetattr(fd, TCSANOW, &options) != 0) {
+        LOGE("setParity: tcsetattr failed");
+        return;
+    }
+
+    LOGD("setParity: parity set to %d successfully", parity);
 }

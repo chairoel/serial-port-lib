@@ -41,6 +41,11 @@ abstract class SerialHelper @JvmOverloads constructor(
 
     @Throws(SecurityException::class, IOException::class, InvalidParameterException::class)
     fun open() {
+
+        if (_isOpen) {
+            throw IllegalStateException("Port already open. Call close() first.")
+        }
+
         mSerialPort = SerialPort(File(sPort), iBaudRate, true, iParity)
         mOutputStream = mSerialPort?.outputStream
         mInputStream = mSerialPort?.inputStream
@@ -72,6 +77,11 @@ abstract class SerialHelper @JvmOverloads constructor(
         mReadThread?.stopReading()
         mReadThread = null
 
+        destroySend()
+
+        mOutputStream = null
+        mInputStream = null
+
         mSerialPort?.close()
         mSerialPort = null
 
@@ -81,7 +91,9 @@ abstract class SerialHelper @JvmOverloads constructor(
     fun send(bOutArray: ByteArray) {
         try {
             mOutputStream?.write(bOutArray)
-        } catch (_: IOException) {
+            mOutputStream?.flush()
+        } catch (e: IOException) {
+            e.printStackTrace()
         }
     }
 
@@ -169,6 +181,9 @@ abstract class SerialHelper @JvmOverloads constructor(
 
     fun setParity(parity: Int) {
         iParity = parity
+        if (_isOpen) {
+            mSerialPort?.setParity(parity)
+        }
     }
 
     // ------------------------------------------------------------------------
