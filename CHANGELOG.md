@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.2.17](https://github.com/chairoel/serial-port-lib/compare/v0.2.16...v0.2.17) (2026-12-21)
+
+
+### Bug Fixes
+
+* add _isOpen guard in SerialHelper.open() to prevent double-open ([cc8c975](https://github.com/chairoel/serial-port-lib/commit/cc8c97570723c6be2f72d0ef2350820cb892c759))
+* add flush() and exception logging in SerialHelper.send() ([9143291](https://github.com/chairoel/serial-port-lib/commit/9143291b2a3f50b040ad5ae941d115364b60297c))
+* add interrupt() in ReadThread.stopReading() to unblock thread ([bbce65f](https://github.com/chairoel/serial-port-lib/commit/bbce65f6630468352b4ba8b7c0268fcd959aa874))
+* add isOpen guard in SerialModuleAccess.connect() ([9cd2fee](https://github.com/chairoel/serial-port-lib/commit/9cd2fee1920c6b22cd5a3bdc2c566bf1fa5dfab5))
+* close fd on invalid baudrate to prevent resource leak ([8a4a07a](https://github.com/chairoel/serial-port-lib/commit/8a4a07a4e572bbfe75b34e99353ca7f1349cd82b))
+* destroy SendThread and clean streams in SerialHelper.close() ([13723e8](https://github.com/chairoel/serial-port-lib/commit/13723e87d0bca596da714c9a0a7e06260fb62645))
+* **serial-port:** implement native setParity() and apply it when port is open ([062b6d4](https://github.com/chairoel/serial-port-lib/commit/062b6d4f85378f65153b596dc593cd5bc0286976))
+* **serial-port:** init ctrlbits and check ioctl TIOCMGET result ([127e000](https://github.com/chairoel/serial-port-lib/commit/127e00086266a53d39bf68c111b084399f48cb7c))
+* **serial-port:** replace global fd with local fd and pass to set_serial_port() ([11bd517](https://github.com/chairoel/serial-port-lib/commit/11bd517d91643b10bb931bd3c6f24b1cb3037e7e))
+* **serial-port:** resolve 12 bugs found in serial-port library review ([4ef4de6](https://github.com/chairoel/serial-port-lib/commit/4ef4de6d3366c94bececcb4bfbacc465f6f69004))
+* **serial-port:** use TAG constant and print real fields in getListPort() log ([98d10fb](https://github.com/chairoel/serial-port-lib/commit/98d10fb614acbdc6ed776b0a533ea4482041c560))
+* use c_iflag instead of c_cflag for XON/XOFF flags ([d3a9b3b](https://github.com/chairoel/serial-port-lib/commit/d3a9b3b45d579b6c55d612ffbf573bb4e6b6c404))
+* use CS6 instead of CS5 for 6-bit data width ([9dab17e](https://github.com/chairoel/serial-port-lib/commit/9dab17eb438c460c6d509497d80ff0b05ffc734f))
+
 ## [0.2.16](https://github.com/chairoel/serial-port-lib/compare/v0.2.15...v0.2.16) (2025-09-09)
 
 
