@@ -17,7 +17,7 @@
 | 6 | Medium | `SerialPort.c` | ✅ Fixed | `ctrlbits` uninitialized + ioctl tidak dicek |
 | 7 | High | `SerialPort.c` | ✅ Fixed | Global `fd` tidak thread-safe |
 | 8 | Low | `SerialPort.c` | ✅ Fixed | `setParity()` native kosong (TODO) |
-| 9 | Low | `SerialModuleAccess.kt` | ❌ Open | Log debug rusak (`"$"`) |
+| 9 | Low | `SerialModuleAccess.kt` | ✅ Fixed | Log debug rusak (`"$"`) |
 | 10 | Info | `SerialHelper.kt` | ✅ Fixed | `send()` menelan exception + tidak flush |
 | 11 | Low | `SerialPort.c` | ✅ Fixed | `case 6` menggunakan `CS5` (seharusnya `CS6`) |
 | 12 | Medium | `SerialHelper.kt` | ✅ Fixed | `close()` tidak menghentikan SendThread |
@@ -275,20 +275,44 @@
 
 ### Bug 9 — Log debug rusak di SerialModuleAccess
 
-- **File:** `SerialModuleAccess.kt` line 79
-- **Status:** ❌ Open
-- **Masalah:**
+- **File:** `SerialModuleAccess.kt` line 79 (`getListPort()`)
+- **Status:** ✅ Fixed
+- **Masalah (sebelumnya):**
   ```kotlin
   Log.d("TAG", "getListPort commandResult: $")
   ```
   Dua masalah: (a) tag pakai string literal `"TAG"` bukan constant `TAG`
   dari companion object, dan (b) `$` di akhir string — string template
-  yang belum selesai, hanya mencetak tanda `$` literal.
-- **Penanganan:**
-  Hapus line ini (log debug tidak diperlukan di production), atau perbaiki
-  tag dan string template-nya.
+  yang belum selesai, hanya mencetak tanda `$` literal. Baris di atasnya
+  (`commandOutput`) juga memakai tag `"TAG"`.
+- **Penanganan (sudah diterapkan, Opsi B):**
+  Kedua baris memakai constant `TAG`, dan baris `commandResult` mencetak
+  field-nya secara eksplisit:
+  ```kotlin
+  Log.d(TAG, "getListPort commandOutput: $commandOutput")
+  Log.d(
+      TAG,
+      "getListPort commandResult: result=${commandResult.result}, errorMsg=${commandResult.errorMsg}"
+  )
+  ```
 - **Alasan:**
-  Log yang tidak berguna menambah noise di logcat.
+  Plan awal menulis `$commandResult`, tapi `ShellUtils.CommandResult`
+  bukan `data class`, sehingga hasilnya hanya `ShellUtils$CommandResult@hash`.
+  Mencetak field eksplisit memberi informasi yang berguna (exit code dan
+  pesan error). `successMsg` tidak diulang karena sudah ada di baris
+  `commandOutput`.
+- **Hasil uji di A10ST:** log muncul dengan tag `SerialModuleAccess`
+  (`result=0, errorMsg=null`), dan `logcat -s TAG` tidak lagi memuat log
+  `getListPort`. Catatan: log level global perangkat ini `I`, jadi level debug
+  diaktifkan sementara dengan `setprop log.tag.SerialModuleAccess D` lalu
+  dikembalikan.
+- **Catatan commit:** pada `HEAD` baris log ini, `import Log`, dan `TAG` belum
+  ada; semuanya berasal dari perubahan `SerialModuleAccess.kt` yang belum
+  di-commit. Hanya bagian yang dibutuhkan Bug 9 (`import Log`, `TAG`, dua baris
+  log di `getListPort()`) yang di-stage; logging `sendDataSerial` dan
+  `getHardwareSerialNumber()` (butuh `DeviceSerialHelper.kt` yang untracked)
+  tetap unstaged.
+- **Detail lengkap:** lihat `PLAN_BUG9.md`.
 
 ---
 

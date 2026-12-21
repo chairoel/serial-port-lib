@@ -1,5 +1,6 @@
 package com.mascill.serialport.access
 
+import android.util.Log
 import com.mascill.serialport.constant.SerialAccess
 import com.mascill.serialport.helper.SerialHelper
 import com.mascill.serialport.helper.ShellUtils.execCommand
@@ -8,6 +9,10 @@ import java.util.regex.Pattern
 
 
 class SerialModuleAccess {
+
+    companion object {
+        private const val TAG = "SerialModuleAccess"
+    }
 
     fun connect(
         serialControl: SerialHelper,
@@ -69,6 +74,15 @@ class SerialModuleAccess {
 
         if (commandResult.result == 0) {
             val commandOutput = commandResult.successMsg
+
+            Log.d(TAG, "getListPort commandOutput: $commandOutput")
+            // CommandResult bukan data class, jadi field dicetak eksplisit
+            // (successMsg sudah dicetak di baris di atas).
+            Log.d(
+                TAG,
+                "getListPort commandResult: result=${commandResult.result}, errorMsg=${commandResult.errorMsg}"
+            )
+
             if (commandOutput == null) {
                 return mutableListOf("unknown")
             }
