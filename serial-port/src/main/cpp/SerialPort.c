@@ -32,7 +32,6 @@ static const char *TAG = "serial";
 #define LOGE(fmt, args...) __android_log_print(ANDROID_LOG_ERROR, TAG, fmt, ##args)
 
 #define MSM_ENABLE_CLOCK 0x5441
-int fd;
 
 static speed_t getBaudrate(jint baudrate) {
     switch (baudrate) {
@@ -103,15 +102,15 @@ static speed_t getBaudrate(jint baudrate) {
     }
 }
 
-int set_serial_port(int baud, int databits, int parity, int stopbits, int flow, int rts_value) {
+static int set_serial_port(int file_fd, int baud, int databits, int parity, int stopbits, int flow, int rts_value) {
     //
     struct termios options;
 
-    if (ioctl(fd, MSM_ENABLE_CLOCK, 2) < 0) {
+    if (ioctl(file_fd, MSM_ENABLE_CLOCK, 2) < 0) {
         LOGE("ioctl msm enable clock error \n");
     }
 
-    if (tcgetattr(fd, &options) != 0) {
+    if (tcgetattr(file_fd, &options) != 0) {
         LOGE("SetupSerial 1");
         return -1;
     }
@@ -210,9 +209,9 @@ int set_serial_port(int baud, int databits, int parity, int stopbits, int flow, 
     options.c_cc[VTIME] = 1; /* ????????1*(1/10)s */
     options.c_cc[VMIN] = 1;  /* ??????????1 */
 
-    tcflush(fd, TCIFLUSH);
+    tcflush(file_fd, TCIFLUSH);
 
-    if (tcsetattr(fd, TCSANOW, &options) != 0) {
+    if (tcsetattr(file_fd, TCSANOW, &options) != 0) {
         LOGE("com set error!\n");
         return -1;
     }
@@ -222,16 +221,16 @@ int set_serial_port(int baud, int databits, int parity, int stopbits, int flow, 
 
     if (1 == rts_value) {
         //set RTS enable
-        if (ioctl(fd, TIOCMGET, &ctrlbits) == 0) {
+        if (ioctl(file_fd, TIOCMGET, &ctrlbits) == 0) {
             ctrlbits &= ~TIOCM_RTS;
-            ioctl(fd, TIOCMSET, &ctrlbits);
+            ioctl(file_fd, TIOCMSET, &ctrlbits);
         } else {
             LOGE("TIOCMGET failed for RTS disable");
         }
     } else if (0 == rts_value) {
-        if (ioctl(fd, TIOCMGET, &ctrlbits) == 0) {
+        if (ioctl(file_fd, TIOCMGET, &ctrlbits) == 0) {
             ctrlbits |= TIOCM_RTS;//send enable
-            ioctl(fd, TIOCMSET, &ctrlbits);
+            ioctl(file_fd, TIOCMSET, &ctrlbits);
         } else {
             LOGE("TIOCMGET failed for RTS enable");
         }
@@ -253,6 +252,7 @@ JNIEXPORT jobject JNICALL Java_com_mascill_serialport_SerialPort_open
     jobject mFileDescriptor;
 
     /* Opening device */
+    int fd;
     {
         jboolean iscopy;
         const char *path_utf = (*env)->GetStringUTFChars(env, path, &iscopy);
@@ -296,7 +296,7 @@ JNIEXPORT jobject JNICALL Java_com_mascill_serialport_SerialPort_open
     }
 
     if (flags) {
-        set_serial_port(baudrate, 8, parity, 1, 0, 0);
+        set_serial_port(fd, baudrate, 8, parity, 1, 0, 0);
     }
 
     /* Create a corresponding file descriptor */

@@ -15,7 +15,7 @@
 | 4 | High | `SerialHelper.kt` | ✅ Fixed | `open()` dipanggil dua kali → fd leak |
 | 5 | Medium | `SerialModuleAccess.kt` | ✅ Fixed | `connect()` abaikan return value |
 | 6 | Medium | `SerialPort.c` | ✅ Fixed | `ctrlbits` uninitialized + ioctl tidak dicek |
-| 7 | High | `SerialPort.c` | ❌ Open | Global `fd` tidak thread-safe |
+| 7 | High | `SerialPort.c` | ✅ Fixed | Global `fd` tidak thread-safe |
 | 8 | Low | `SerialPort.c` | ❌ Open | `setParity()` native kosong (TODO) |
 | 9 | Low | `SerialModuleAccess.kt` | ❌ Open | Log debug rusak (`"$"`) |
 | 10 | Info | `SerialHelper.kt` | ✅ Fixed | `send()` menelan exception + tidak flush |
@@ -164,23 +164,27 @@
   - `else { LOGE(...) }` → kegagalan tidak silent, muncul di logcat
     (`adb logcat -s serial:E`).
   - Behavior saat ioctl sukses **identik** dengan kode lama (zero-risk fix).
-- **Catatan:** Masih memakai global `fd`. Jika Bug 7 dikerjakan, ganti
-  menjadi `file_fd` (parameter fungsi).
+- **Catatan:** Pada fix ini kode masih memakai global `fd`; sudah diganti
+  menjadi `file_fd` (parameter fungsi) oleh fix Bug 7.
+- **Hasil uji di A10ST:** 0 pesan `TIOCMGET failed` dari 1500 `open()`
+  (`ioctl(TIOCMGET)` selalu sukses di port ini, perilaku sama seperti kode
+  lama). Jalur gagal tidak bisa dipicu di perangkat ini, hanya terverifikasi
+  via review kode. Adapter USB tanpa modem control belum diuji.
 - **Detail lengkap:** lihat `PLAN_BUG6.md`.
 
 ---
 
 ### Bug 7 — Global fd tidak thread-safe untuk multi-port
 
-- **File:** `SerialPort.c` line 35, 106, 254, 293
-- **Status:** ❌ Open
+- **File:** `SerialPort.c` line 34, 105, 255, 299
+- **Status:** ✅ Fixed
 - **Terpicu di production?** Tidak (single-port, selalu close sebelum re-open)
 - **Masalah:**
   `int fd;` adalah global variable. Jika dua `SerialPort` dibuka bersamaan
   (atau berurutan tanpa close), `fd` global tertimpa. `set_serial_port()`
   menggunakan `fd` global, sehingga konfigurasi bisa diterapkan ke port
   yang salah.
-- **Penanganan yang direkomendasikan:**
+- **Penanganan (sudah diterapkan):**
   1. Ubah `set_serial_port()` agar menerima fd sebagai parameter:
      ```c
      static int set_serial_port(int file_fd, int baud, int databits,
@@ -197,10 +201,26 @@
      ```c
      set_serial_port(fd, baudrate, 8, parity, 1, 0, 0);
      ```
-  4. Hapus `int fd;` global di line 35.
+  4. Hapus `int fd;` global.
+  5. `set_serial_port()` dijadikan `static` (hanya dipakai di file ini).
 - **Alasan:**
   Setiap pemanggilan `open()` punya fd sendiri di stack, sepenuhnya
   thread-safe. Tidak ada shared mutable state antar instance.
+- **Verifikasi:** `clang -Wall -fsyntax-only` (NDK 27.1) bersih tanpa
+  warning untuk arm64-v8a, armeabi-v7a, x86, dan x86_64.
+- **Hasil uji di A10ST** (`/dev/ttysWK3` 9600/none dan `/dev/ttysWK4`
+  115200/odd, dibuka bersamaan dari 2 thread, konfigurasi dibaca via
+  `stty -a`):
+
+  | | Iterasi | Konfigurasi salah |
+  |---|---|---|
+  | Kode lama (global `fd`) | 900 (300 + 600) | **5** (baud/parity tertukar antar port) |
+  | Kode baru (`file_fd`) | 1800 (300 + 1500) | **0** |
+
+  Bug terbukti nyata dan fix menghilangkannya. Tes buka-tutup 200×, baudrate
+  invalid 50×, dan pengecekan fd leak juga lulus di kedua versi. Belum teruji:
+  aliran data TX/RX nyata (tidak ada loopback).
+- **Detail lengkap:** lihat `PLAN_BUG7.md`.
 
 ---
 

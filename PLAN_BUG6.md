@@ -2,7 +2,7 @@
 
 > **File:** `SerialPort.c` line 220-232
 > **Severity:** Medium
-> **Status:** ❌ Open — **aktif terpicu setiap kali port dibuka**
+> **Status:** ✅ Fixed & diuji di A10ST — **aktif terpicu setiap kali port dibuka**
 > **Prasyarat:** Tidak ada (bisa dikerjakan mandiri)
 > **Catatan:** Jika Bug 7 juga dikerjakan, sebaiknya digabung dalam satu commit.
 
@@ -322,14 +322,32 @@ risk. Perbedaan hanya pada saat gagal, di mana kode baru jauh lebih aman.
 
 ## Checklist Verifikasi
 
-- [ ] `int ctrlbits;` sudah diganti menjadi `int ctrlbits = 0;`
-- [ ] Kedua `ioctl(fd, TIOCMGET, &ctrlbits)` sudah dibungkus `if (...== 0)`
-- [ ] Masing-masing punya `else { LOGE(...) }` untuk logging
-- [ ] Build berhasil tanpa warning terkait uninitialized variable
-- [ ] Test: buka port → kirim data → terima data → tutup port: berfungsi normal
-- [ ] Cek logcat: **tidak ada** pesan "TIOCMGET failed" pada hardware normal
+- [x] `int ctrlbits;` sudah diganti menjadi `int ctrlbits = 0;`
+- [x] Kedua `ioctl(fd, TIOCMGET, &ctrlbits)` sudah dibungkus `if (...== 0)`
+- [x] Masing-masing punya `else { LOGE(...) }` untuk logging
+- [x] Build berhasil tanpa warning terkait uninitialized variable
+      (`clang -Wall -fsyntax-only`, NDK 27.1, 4 ABI)
+- [~] Test: buka port → kirim data → terima data → tutup port: berfungsi normal
+      (buka, `write()`, `flush()`, tutup berhasil di A10ST; sisi terima belum
+      diuji karena tidak ada loopback)
+- [x] Cek logcat: **tidak ada** pesan "TIOCMGET failed" pada hardware normal
+      (0 pesan dari 1500 pemanggilan `open()` di A10ST)
 - [ ] (Opsional) Test dengan USB adapter yang tidak support modem control:
       muncul log error tapi **tidak crash**, port tetap bisa digunakan
+      (belum diuji, tidak ada adapter)
+
+### Hasil Uji di Perangkat (A10ST)
+
+- **Perangkat:** A10ST, Android 13, kernel 5.10.136, arm64-v8a.
+- **Port:** `/dev/ttysWK3` dan `/dev/ttysWK4`, dibuka lewat kelas `SerialPort`
+  asli (harness `app_process`, tanpa mengubah repo).
+- **Hasil:** `ioctl(TIOCMGET)` selalu sukses pada port ini (0 pesan
+  `TIOCMGET failed` dari 1500 `open()`), sehingga jalur error tidak terpicu dan
+  jalur sukses berperilaku sama seperti kode lama (tidak ada regresi).
+- Log error yang muncul hanya `parity = N` dan `ioctl msm enable clock error`;
+  keduanya sudah ada sebelum fix dan tidak terkait Bug 6.
+- **Catatan:** jalur gagal (`else { LOGE(...) }`) tidak dapat dipicu di
+  perangkat ini, jadi hanya terverifikasi lewat review kode.
 
 ---
 
