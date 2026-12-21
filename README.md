@@ -192,6 +192,12 @@ I/SerialPort: <<< Received: Humidity=62%
 Contributions are welcome!  
 For major changes, please open an issue first to discuss your ideas.
 
+CI and releases are split by path:
+
+- The **library** job builds `:serial-port` when library sources or shared Gradle/JitPack files change.
+- The **sample-app** job builds the example app when `sample-app` or the library changes.
+- Changes that only touch `sample-app` or `docs` do not bump the JitPack library version.
+
 ## <br>
 
 ## 📄 License
