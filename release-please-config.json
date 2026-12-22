@@ -4,12 +4,7 @@
       "release-type": "simple",
       "include-component-in-tag": false,
       "extra-files": ["gradle.properties"],
-      "exclude-paths": [
-        "sample-app",
-        "docs",
-        "README.md",
-        "LICENSE"
-      ]
+      "exclude-paths": ["sample-app", "docs", ".github"]
     }
   },
   "changelog-sections": [
@@ -17,7 +12,8 @@
     { "type": "fix", "section": "Bug Fixes", "hidden": false },
     { "type": "refactor", "section": "Refactors", "hidden": false },
     { "type": "perf", "section": "Performance", "hidden": false },
-    { "type": "docs", "section": "Docs", "hidden": false },
-    { "type": "chore", "section": "Chores", "hidden": false }
+    { "type": "build", "section": "Build", "hidden": false },
+    { "type": "docs", "section": "Docs", "hidden": true },
+    { "type": "chore", "section": "Chores", "hidden": true }
   ]
 }
