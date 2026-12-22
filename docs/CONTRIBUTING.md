@@ -2,7 +2,9 @@
 
 Dokumen ini adalah standar resmi untuk kontribusi ke `serial-port-lib`.
 
-Yang di-publish ke JitPack hanya modul library `:serial-port`. Modul `:sample-app` adalah contoh pemakaian dan tidak ikut versi library.
+Repository ini dibuat untuk membangun library `:serial-port`, dan hanya modul itu yang di-publish ke JitPack. Modul `:sample-app` adalah contoh pemakaian di repository ini.
+
+**Versi dan `CHANGELOG.md` hanya mencatat perubahan yang memengaruhi library**, baik kode di `serial-port/` maupun pendukung build-nya. Pengguna library tidak perlu tahu perubahan lain.
 
 ## Alur singkat
 
@@ -44,14 +46,15 @@ Tipe yang dipakai di repo ini:
 | `feat` | fitur baru | `feat(serial-port): read device hardware serial number` |
 | `fix` | perbaikan bug | `fix(serial-port): close fd when baudrate is invalid` |
 | `docs` | dokumentasi | `docs: add contributing guide` |
-| `chore` | perawatan yang bukan fitur/bug | `chore(ci): filter library builds` |
+| `build` | pendukung build yang memengaruhi library (Gradle, NDK, dependency, JitPack) | `build: upgrade ndk to 28` |
+| `chore` | perawatan yang tidak memengaruhi library | `chore(ci): filter library builds` |
 | `refactor` | ubah struktur tanpa ubah perilaku | `refactor(serial-port): move helper class` |
 | `perf` | peningkatan performa | `perf(serial-port): reduce read allocations` |
 
 Aturan tambahan:
 
 - Tulis deskripsi dalam bahasa Inggris, huruf kecil di awal, tanpa titik di akhir.
-- Scope boleh dipakai, misalnya `serial-port` atau `sample-app`, tetapi scope **tidak** menentukan rilis. Yang menentukan rilis adalah path file yang berubah.
+- Scope boleh dipakai, misalnya `serial-port` atau `sample-app`, tetapi scope **tidak** menentukan rilis. Yang menentukan rilis adalah tipe commit dan path file yang berubah.
 - Satu commit untuk satu perubahan yang utuh.
 - Jangan commit file lokal seperti catatan eksplorasi, keystore, atau hasil build.
 
@@ -73,7 +76,7 @@ Standar PR:
 
 - Base branch: `master`
 - Satu PR untuk satu tujuan
-- Judul PR mengikuti conventional commit
+- Judul PR mengikuti conventional commit. Jika PR memengaruhi library, judulnya harus menjelaskan perubahan library, karena bisa masuk `CHANGELOG.md`
 - Deskripsi menjelaskan apa yang berubah, kenapa, dan bagaimana diuji
 - CI wajib hijau sebelum merge
 - Jangan merge PR yang masih draft atau CI-nya gagal
@@ -109,6 +112,10 @@ Build yang dijalankan:
 - library: `./gradlew :serial-port:assembleRelease`
 - sample-app: `./gradlew :sample-app:assembleDebug`
 
+### Cek tipe PR
+
+Workflow `PR type check` menggagalkan PR yang mengubah `README.md` atau `LICENSE` tanpa menyentuh library, jika judul PR atau commit terkait bukan `docs` atau `chore`. File di `docs/`, `sample-app/`, dan `.github/` yang ikut berubah tidak membuatnya lolos.
+
 ## Versi library
 
 Versi library memakai pola:
@@ -118,27 +125,29 @@ MAJOR.MINOR.PATCH
 ```
 
 Versi yang berlaku ada di [`.release-please-manifest.json`](../.release-please-manifest.json).  
-Contoh saat dokumen ini ditulis: `0.2.17`.
+Nilai `VERSION_NAME` di [`gradle.properties`](../gradle.properties) ikut diperbarui oleh Release PR.
 
 | Digit | Nama | Naik jika rilis berikutnya berisi |
 |------|------|-----------------------------------|
 | 1 | MAJOR | breaking change, misalnya `feat!:` atau footer `BREAKING CHANGE` |
 | 2 | MINOR | minimal satu commit `feat`, tanpa breaking change |
-| 3 | PATCH | perbaikan atau perubahan kecil tanpa `feat` dan tanpa breaking change |
+| 3 | PATCH | `fix`, `perf`, `refactor`, atau `build`, tanpa `feat` dan tanpa breaking change |
 
-Jika satu rilis berisi beberapa jenis commit, yang dipakai adalah bump terbesar:
+Commit yang hanya mengubah folder yang dikecualikan tidak dihitung. Jika satu rilis berisi beberapa jenis commit, yang dipakai adalah bump terbesar:
 
 - ada breaking change → MAJOR
 - tidak ada breaking change, tetapi ada `feat` → MINOR
-- selain itu → PATCH
+- tidak ada keduanya, tetapi ada `fix`, `perf`, `refactor`, atau `build` → PATCH
+- hanya `docs` atau `chore` → tidak ada rilis
 
-Contoh dari `0.2.17`:
+Contoh jika versi sekarang `0.2.17`:
 
 | Isi rilis | Versi berikutnya |
 |-----------|------------------|
-| hanya `fix` / `chore` / `refactor` | `0.2.18` |
+| ada `fix` / `perf` / `refactor` / `build` | `0.2.18` |
 | ada `feat` | `0.3.0` |
 | ada breaking change | `1.0.0` |
+| hanya `docs` / `chore` | tidak ada rilis |
 
 Karena versi masih `0.x`, library ini belum dianggap API stabil. Breaking change tetap menaikkan MAJOR ke `1.0.0` pada konfigurasi saat ini.
 
@@ -148,7 +157,7 @@ Karena versi masih `0.x`, library ini belum dianggap API stabil. Breaking change
 
 Urutannya:
 
-1. Contributor merge PR fitur, perbaikan, atau chore ke `master`.
+1. Contributor merge PR ke `master`.
 2. release-please membaca commit yang belum dirilis.
 3. release-please membuka atau memperbarui **satu** Release PR, biasanya berjudul `chore(master): release x.y.z`.
 4. Versi library, `CHANGELOG.md`, dan tag Git baru dibuat **setelah Release PR itu di-merge**.
@@ -161,25 +170,23 @@ Artinya:
 - Jangan merge Release PR hanya untuk mencoba CI.
 - Jangan ubah `.release-please-manifest.json`, `CHANGELOG.md`, atau tag rilis secara manual.
 
-Release PR dikelola oleh maintainer. Contributor cukup memastikan commit dan path PR-nya benar.
+Release PR dikelola oleh maintainer. Contributor cukup memastikan tipe commit dan path PR-nya benar.
 
 ## Perubahan yang tidak menaikkan versi
 
-Commit tidak masuk hitungan rilis jika **semua** file yang diubah ada di path yang dikecualikan:
+Ada dua penyaring:
 
-- `sample-app/`
-- `docs/`
+1. **Folder.** Commit yang semua filenya ada di `sample-app/`, `docs/`, atau `.github/` tidak dihitung, apa pun tipenya.
+2. **Tipe.** Commit `docs` dan `chore` tidak memicu rilis, di folder mana pun, kecuali berisi breaking change.
 
-Karena itu:
-
-- PR yang hanya menambah atau mengubah dokumentasi di `docs/` tidak menaikkan versi.
-- PR yang hanya mengubah sample-app tidak menaikkan versi.
-- PR yang mengubah `serial-port/**` dapat menaikkan versi pada rilis berikutnya.
+Perubahan pendukung library di luar `serial-port/` (`gradle/`, file Gradle di root, `gradle.properties`, `jitpack.yml`) menaikkan versi jika tipenya `build`, `fix`, `feat`, `perf`, atau `refactor`.
 
 Catatan:
 
-- `README.md` dan `LICENSE` tercantum di konfigurasi exclude, tetapi release-please saat ini hanya mengecualikan path direktori. Perubahan root `README.md` sebaiknya digabung dengan hati-hati, atau menyusul setelah dokumen di `docs/` masuk.
-- Scope commit tidak melindungi dari rilis. `feat(sample-app): ...` yang ternyata mengubah file library tetap dihitung sebagai perubahan library.
+- Pakai `build` jika hasil build library yang diterima pengguna berubah. Pakai `chore` jika tidak, misalnya menambah dependency di `gradle/libs.versions.toml` yang hanya dipakai sample-app.
+- `README.md` dan `LICENSE` tidak boleh memicu rilis, jadi selalu pakai `docs` atau `chore`. Keduanya tidak bisa dikecualikan lewat `exclude-paths`, karena release-please hanya mencocokkan folder.
+- Hal yang sama berlaku untuk file root lain yang tidak memengaruhi library: jangan pakai `build`, `fix`, atau `feat`.
+- Scope commit tidak melindungi dari rilis. `fix(sample-app): ...` yang ternyata mengubah file library tetap dihitung.
 
 ## File yang menjadi acuan
 
@@ -191,6 +198,7 @@ Catatan:
 | [`CHANGELOG.md`](../CHANGELOG.md) | catatan rilis |
 | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | CI library dan sample-app |
 | [`.github/workflows/release-please.yml`](../.github/workflows/release-please.yml) | pembuka/pembaruan Release PR |
+| [`.github/workflows/pr-type.yml`](../.github/workflows/pr-type.yml) | cek tipe PR untuk `README.md` dan `LICENSE` |
 | [`jitpack.yml`](../jitpack.yml) | publish `:serial-port` ke JitPack |
 
 ## Checklist sebelum membuka PR

@@ -198,7 +198,7 @@ Short version:
 
 - Open a pull request to `master` with conventional commits.
 - The library version changes only when the Release PR is merged.
-- Changes that only touch `sample-app` or `docs` do not bump the JitPack library version.
+- Only changes that affect the `serial-port` library bump the version and appear in the changelog.
 
 ## <br>
 
