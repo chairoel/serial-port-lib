@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.18](https://github.com/chairoel/serial-port-lib/compare/v0.2.17...v0.2.18) (2026-12-22)
+
+
+### Docs
+
+* add contributing and versioning guide ([6e35fac](https://github.com/chairoel/serial-port-lib/commit/6e35fac5abda4754a8ba687505c6fbe9c2b0370f))
+* add contributing and versioning guide ([3b2dadc](https://github.com/chairoel/serial-port-lib/commit/3b2dadc87eb73159db5579401de15ab4df54c425))
+
+
+### Chores
+
+* **ci:** filter library builds and skip sample-app-only releases ([fddc386](https://github.com/chairoel/serial-port-lib/commit/fddc386d3d7ac958336e2d31a019e8a498588ee1))
+* **ci:** filter library builds and skip sample-app-only releases ([e101b6d](https://github.com/chairoel/serial-port-lib/commit/e101b6dd2eac23ecb4680d60ef2d2b039494f48d))
+
 ## [0.2.17](https://github.com/chairoel/serial-port-lib/compare/v0.2.16...v0.2.17) (2026-12-21)
 
 
