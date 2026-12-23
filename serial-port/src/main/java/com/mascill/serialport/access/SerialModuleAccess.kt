@@ -2,6 +2,7 @@ package com.mascill.serialport.access
 
 import android.util.Log
 import com.mascill.serialport.constant.SerialAccess
+import com.mascill.serialport.helper.DataFormatUtils
 import com.mascill.serialport.helper.SerialHelper
 import com.mascill.serialport.helper.ShellUtils.execCommand
 import java.util.regex.Matcher
@@ -60,7 +61,7 @@ class SerialModuleAccess {
 
     private fun sendPortData(comPort: SerialHelper?, sOut: CharArray) {
         if (comPort != null && comPort.isOpen) {
-            comPort.sendData(sOut, true)
+            comPort.writeBytes(DataFormatUtils.getBytes(sOut))
         } else {
             throw Exception("Port tidak tersedia atau belum terbuka")
         }

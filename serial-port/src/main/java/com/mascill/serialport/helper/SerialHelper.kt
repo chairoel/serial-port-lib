@@ -97,6 +97,14 @@ abstract class SerialHelper @JvmOverloads constructor(
         }
     }
 
+    /** Seperti [send], tetapi kegagalan diteruskan ke pemanggil. */
+    @Throws(IOException::class)
+    internal fun writeBytes(data: ByteArray) {
+        val out = mOutputStream ?: throw IOException("Serial output stream is null")
+        out.write(data)
+        out.flush()
+    }
+
     fun sendHex(sHex: String) {
         val bOutArray = DataFormatUtils.hexToByteArr(sHex)
         send(bOutArray)
