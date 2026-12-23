@@ -5,6 +5,7 @@ import com.mascill.serialport.constant.SerialAccess
 import com.mascill.serialport.helper.DataFormatUtils
 import com.mascill.serialport.helper.SerialHelper
 import com.mascill.serialport.helper.ShellUtils.execCommand
+import java.io.IOException
 import java.util.regex.Matcher
 import java.util.regex.Pattern
 
@@ -13,6 +14,88 @@ class SerialModuleAccess {
 
     companion object {
         private const val TAG = "SerialModuleAccess"
+    }
+
+    @Volatile
+    private var session: CallbackSerialHelper? = null
+
+    /** Menjaga buka dan tutup [session]. Tidak pernah dipegang saat memanggil kode consumer. */
+    private val sessionLock = Any()
+
+    /** Terpisah dari [sessionLock], supaya [disconnect] tidak menunggu write yang macet. */
+    private val writeLock = Any()
+
+    /** Status port yang dibuka lewat [connect] dengan callback `onData`. */
+    val isConnected: Boolean get() = session?.isOpen == true
+
+    /**
+     * Membuka `/dev/<portName>` (8N1) dan memegang port sampai [disconnect].
+     *
+     * [onData] dipanggil di ReadThread, bukan main thread.
+     * [result] dipanggil sinkron di thread pemanggil.
+     */
+    fun connect(
+        portName: String,
+        baudRate: Int,
+        onData: (ByteArray) -> Unit,
+        result: (Boolean, String) -> Unit
+    ) {
+        val (ok, msg) = synchronized(sessionLock) { openSession(portName, baudRate, onData) }
+        result(ok, msg)
+    }
+
+    /** Harus dipanggil di dalam [sessionLock]. */
+    private fun openSession(
+        portName: String,
+        baudRate: Int,
+        onData: (ByteArray) -> Unit
+    ): Pair<Boolean, String> {
+        if (isConnected) {
+            return false to "Port is already open. Call disconnect() first."
+        }
+
+        val helper = CallbackSerialHelper(onData)
+        var outcome = false to "Connection failed"
+        connect(helper, portName, baudRate) { ok, msg -> outcome = ok to msg }
+
+        if (outcome.first) session = helper
+        return outcome
+    }
+
+    /**
+     * Mengirim byte mentah ke port yang dibuka lewat [connect].
+     * `ok = false` jika port tertutup atau write/flush gagal.
+     *
+     * Aman dipanggil dari beberapa thread, byte antar panggilan tidak bercampur.
+     */
+    fun sendDataBytes(data: ByteArray, result: (Boolean, String) -> Unit) {
+        val helper = session
+        if (helper == null || !helper.isOpen) {
+            result(false, "Port tidak tersedia atau belum terbuka")
+            return
+        }
+
+        val error = try {
+            synchronized(writeLock) { helper.writeBytes(data) }
+            null
+        } catch (e: IOException) {
+            e
+        }
+
+        // result() sengaja di luar try, supaya exception dari consumer tidak tertangkap di sini.
+        if (error == null) {
+            result(true, "SendData Successfully")
+        } else {
+            result(false, "SendData Failed  ${error.message}")
+        }
+    }
+
+    /** Menutup port. Aman dipanggil berulang. */
+    fun disconnect() {
+        synchronized(sessionLock) {
+            session?.close()
+            session = null
+        }
     }
 
     fun connect(
