@@ -5,11 +5,12 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.lang.Object
 
 /**
- * Thread antrian display yang independen dari Activity.
- * Kirim data via [addQueue], bangunkan via [setResume], dan hentikan via [stopRunning].
+ * Display queue thread that is independent of any Activity.
  *
- * @param onData callback untuk setiap paket yang di-pop dari antrian
- * @param perItemSleepMs jeda kecil antar item (default 5ms) agar UI tidak janky
+ * Enqueue with [addQueue], wake with [setResume], and stop with [stopRunning].
+ *
+ * @param onData callback for each packet popped from the queue, invoked on this thread
+ * @param perItemSleepMs short pause between items, in milliseconds (default 5), to keep the UI smooth
  */
 class DispatchQueueThread(
     private val onData: (ByteArray) -> Unit,
@@ -17,8 +18,15 @@ class DispatchQueueThread(
 ) : Thread("DispatchQueue") {
 
     private val queueList: BlockingQueue<ByteArray> = LinkedBlockingQueue()
-    @Volatile private var running: Boolean = true
 
+    @Volatile
+    private var running: Boolean = true
+
+    /**
+     * Drains the queue, then waits until [setResume] or [stopRunning].
+     *
+     * Stops when [running] is `false` or the thread is interrupted.
+     */
     override fun run() {
         while (!isInterrupted) {
             if (!running) break
@@ -46,17 +54,33 @@ class DispatchQueueThread(
         }
     }
 
+    /**
+     * Appends [data] to the queue.
+     *
+     * Safe to call from another thread. Does not wake the thread; call [setResume] after enqueueing.
+     *
+     * @param data buffer to deliver later, typically including the port-index byte
+     */
     @Synchronized
     fun addQueue(data: ByteArray) {
         queueList.add(data)
     }
 
+    /**
+     * Wakes the thread if it is waiting for more items.
+     *
+     * Safe to call from another thread.
+     */
     @Synchronized
     fun setResume() {
         (this as Object).notify()
     }
 
-    /** Hentikan loop dan bangunkan thread kalau sedang wait */
+    /**
+     * Stops the loop and wakes the thread if it is waiting.
+     *
+     * Safe to call repeatedly. Does not wait for the thread to exit.
+     */
     fun stopRunning() {
         running = false
         setResume()

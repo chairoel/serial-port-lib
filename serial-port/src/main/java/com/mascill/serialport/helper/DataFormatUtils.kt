@@ -1,9 +1,7 @@
 package com.mascill.serialport.helper
 
 /**
- * DataFormatUtils
- *
- *  Util konversi data (Hex <-> Byte)
+ * Hex and byte conversion helpers.
  *
  * @author
  * <p>
@@ -13,27 +11,54 @@ package com.mascill.serialport.helper
 object DataFormatUtils {
 
     // -------------------------------------------------------
-    /** Cek ganjil/genap dengan bitwise; return 1 jika ganjil, 0 jika genap */
+    /**
+     * Returns the least-significant bit of [num].
+     *
+     * @param num value to inspect
+     * @return `1` if [num] is odd, `0` if even
+     */
     @JvmStatic
     fun isOdd(num: Int): Int = num and 0x1
 
     // -------------------------------------------------------
-    /** Hex string -> Int */
+    /**
+     * Parses [inHex] as a hexadecimal integer.
+     *
+     * @param inHex hex digits, without a `0x` prefix
+     * @return the parsed value
+     * @throws NumberFormatException if [inHex] is not valid hex
+     */
     @JvmStatic
     fun hexToInt(inHex: String): Int = inHex.toInt(16)
 
     // -------------------------------------------------------
-    /** 2-digit Hex string -> Byte */
+    /**
+     * Parses a two-digit hex string as a [Byte].
+     *
+     * @param inHex hex digits
+     * @return the parsed byte
+     * @throws NumberFormatException if [inHex] is not valid hex
+     */
     @JvmStatic
     fun hexToByte(inHex: String): Byte = inHex.toInt(16).toByte()
 
     // -------------------------------------------------------
-    /** 1 byte -> 2-digit HEX uppercase ("0A") */
+    /**
+     * Formats one byte as two uppercase hex digits, for example `"0A"`.
+     *
+     * @param inByte byte to format
+     * @return two hex characters
+     */
     @JvmStatic
     fun byte2Hex(inByte: Byte): String = "%02X".format(inByte)
 
     // -------------------------------------------------------
-    /** ByteArray -> HEX string dengan spasi antar byte ("0A FF 12 ") */
+    /**
+     * Formats [inBytArr] as uppercase hex with a space after each byte, for example `"0A FF 12 "`.
+     *
+     * @param inBytArr bytes to format
+     * @return hex text, empty when [inBytArr] is empty
+     */
     @JvmStatic
     fun byteArrToHex(inBytArr: ByteArray): String {
         val sb = StringBuilder(inBytArr.size * 3)
@@ -44,7 +69,16 @@ object DataFormatUtils {
     }
 
     // -------------------------------------------------------
-    /** ByteArray (subset) -> HEX string tanpa spasi antar byte ("0AFF12") */
+    /**
+     * Formats a slice of [inBytArr] as uppercase hex with no separators, for example `"0AFF12"`.
+     *
+     * The slice is clipped to the array bounds.
+     *
+     * @param inBytArr source bytes
+     * @param offset start index, inclusive
+     * @param byteCount number of bytes to format
+     * @return hex text for the available slice
+     */
     @JvmStatic
     fun byteArrToHex(inBytArr: ByteArray, offset: Int, byteCount: Int): String {
         val end = (offset + byteCount).coerceAtMost(inBytArr.size)
@@ -56,13 +90,19 @@ object DataFormatUtils {
     }
 
     // -------------------------------------------------------
-    /** Hex string (boleh mengandung spasi) -> ByteArray */
+    /**
+     * Parses [inHexRaw] as bytes. Whitespace is ignored. An odd length is padded with a leading `0`.
+     *
+     * @param inHexRaw hex text, optionally containing whitespace
+     * @return decoded bytes
+     * @throws NumberFormatException if a pair of characters is not valid hex
+     */
     @JvmStatic
     fun hexToByteArr(inHexRaw: String): ByteArray {
         var inHex = inHexRaw.replace("\\s".toRegex(), "")
         var hexLen = inHex.length
 
-        // Jika panjang ganjil, prepend '0'
+        // Pad an odd length so each byte is two hex digits.
         if (isOdd(hexLen) == 1) {
             inHex = "0$inHex"
             hexLen++
@@ -80,10 +120,16 @@ object DataFormatUtils {
     }
 
     // -------------------------------------------------------
-    /** CharArray -> ByteArray (UTF-8) */
+    /**
+     * Encodes [chars] as UTF-8 bytes.
+     *
+     * The byte length can exceed the character count when a character needs more than one byte.
+     *
+     * @param chars characters to encode
+     * @return UTF-8 bytes
+     */
     @JvmStatic
     fun getBytes(chars: CharArray): ByteArray {
-        // Pakai UTF-8 yang benar (panjang byte bisa > panjang char jika multibyte)
         return String(chars).toByteArray(Charsets.UTF_8)
     }
 }
