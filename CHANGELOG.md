@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.0](https://github.com/chairoel/serial-port-lib/compare/v0.2.17...v0.3.0) (2026-12-23)
+
+
+### Features
+
+* **serial-port:** add byte-level session API to SerialModuleAccess ([927621e](https://github.com/chairoel/serial-port-lib/commit/927621e3b849539e11ab61010cad1f533890412a))
+* **serial-port:** add byte-level session API to SerialModuleAccess ([e35e67c](https://github.com/chairoel/serial-port-lib/commit/e35e67c5c53779fa2104b7ce742ed8f99547c628))
+
+
+### Bug Fixes
+
+* **serial-port:** report write failures from sendDataSerial ([cb5f4a2](https://github.com/chairoel/serial-port-lib/commit/cb5f4a236fa47f8ddbd2dc9fda9b6145712e10eb))
+
 ## [0.2.17](https://github.com/chairoel/serial-port-lib/compare/v0.2.16...v0.2.17) (2026-12-21)
 
 
