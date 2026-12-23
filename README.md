@@ -63,42 +63,36 @@ dependencies {
 
 ## 🚀 Usage Example
 
-Example based on the [sample-app](./sample-app):
+Access the serial port through `SerialModuleAccess`:
 
 ```kotlin
-import com.mascill.serialport.access.SerialControl
-import com.mascill.serialport.constant.BaudRates
+import com.mascill.serialport.access.SerialModuleAccess
 
-fun main() {
-    val portName = "/dev/ttyS1"
-    val baudRate = BaudRates.B9600
+val serial = SerialModuleAccess()
 
-    val serial = SerialControl(portName)
-
-    // Apply baud rate and other parameters if needed
-    serial.setBaudRate(baudRate)
-
-    serial.open()
-
-    // Write data
-    serial.sendTxt("Hello Serial!")
-
-    // Read data is dispatched via onDataReceived() inside SerialControl
-    // Implement your handling in SerialControl#onDataReceived
-
-    // Close when done
-    serial.close()
+// Opens /dev/ttyS1 as 8N1
+serial.connect("ttyS1", 57600, onData = { bytes ->
+    // RX, called on the read thread (not the main thread)
+}) { ok, msg ->
+    // ok = false if the port could not be opened
 }
+
+serial.sendDataBytes(byteArrayOf(0x01, 0x02)) { ok, msg ->
+    // ok = false if the port is closed or the write failed
+}
+
+// Close when done
+serial.disconnect()
 ```
 
 ### Typical flow:
 
-1. Create a `SerialControl` (or your own subclass of `SerialHelper`) with the desired port.
-2. Set parameters: `setBaudRate()`, `setDataBits()`, `setStopBits()`, `setParity()` (if applicable).
-3. Call `open()` to initialize the connection.
-4. Use `sendTxt()` or `sendHex()` to transmit data.
-5. Handle incoming data in `onDataReceived()`.
-6. Call `close()` when done.
+1. Create one `SerialModuleAccess` per serial port.
+2. Call `connect()` with the port name (without `/dev/`), the baud rate, and an `onData` callback.
+3. Use `sendDataBytes()` to transmit data and check the `ok` result.
+4. Handle incoming data in `onData`. Switch to the main thread before updating the UI.
+5. Check `isConnected` for the port status.
+6. Call `disconnect()` when done. It is safe to call more than once.
 
 > **Note:** The library communicates directly with Linux device nodes (`/dev/tty*`). Ensure your Android device or board exposes the serial port you want to use.
 
