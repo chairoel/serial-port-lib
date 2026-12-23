@@ -1,5 +1,14 @@
 package com.mascill.serialport.helper.thread
 
+/**
+ * Background thread that reads from a serial input stream and delivers framed buffers.
+ *
+ * Each delivered buffer is laid out as `[nPort][payload…]`.
+ *
+ * @param inputProvider returns the current input stream, or `null` if the port is closed
+ * @param nPort port index written as the first byte of each delivered buffer
+ * @param onDataReceived invoked on this thread with each framed buffer
+ */
 class ReadThread(
     private val inputProvider: () -> java.io.InputStream?,
     private val nPort: Byte,
@@ -7,8 +16,16 @@ class ReadThread(
 ) : Thread() {
 
     // 控制线程的执行 (Controlling thread execution)
-    @Volatile var readFlag = true
+    /** When `false`, the read loop exits on the next iteration. */
+    @Volatile
+    var readFlag = true
 
+    /**
+     * Reads until [stopReading], interrupt, or a read error.
+     *
+     * A missing input stream or any [Throwable] ends the thread. Blocking `read` is not
+     * guaranteed to wake on [interrupt].
+     */
     override fun run() {
         super.run()
         while (!isInterrupted) {
@@ -32,6 +49,11 @@ class ReadThread(
     }
 
     // 线程停止 (Thread Stop)
+    /**
+     * Asks the loop to stop and interrupts this thread.
+     *
+     * Safe to call repeatedly. Does not wait for the thread to exit.
+     */
     fun stopReading() {
         readFlag = false
         interrupt()
