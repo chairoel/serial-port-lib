@@ -1,0 +1,40 @@
+---
+description: Require English documentation on new or changed JNI and native C/C++ code
+globs: **/*.c,**/*.cpp,**/*.h,**/*.hpp,**/*.kt,**/*.java
+alwaysApply: true
+---
+
+# JNI and native documentation
+
+When adding or changing JNI or native code, document it in English. Use KDoc on the Kotlin/Java side and Doxygen-style `/** ... */` comments on C/C++.
+
+## What to document
+
+- Each new or changed `external` / `native` method: contract, parameters, return value, errors, and which thread may call it
+- Each new or changed `JNIEXPORT` function: JNI mapping, ownership of `jstring` / local refs, `NULL` or error returns, and native resources such as file descriptors
+- Non-trivial native helpers: purpose, parameters, return value, and failure behavior
+- Fields or names that native code reads by JNI reflection, for example `mFd`
+- Keep native comments in sync when behavior changes
+
+## Best practice
+
+- Write all JNI/native comments in English, including inline comments
+- Name the Java/Kotlin method and signature in the native comment
+- Explain `GetStringUTFChars` / `ReleaseStringUTFChars`, local-ref cleanup, and close-on-error paths
+- Do not leave empty comments, TODOs as the only documentation, or comments in another language
+
+```c
+// BAD
+JNIEXPORT void JNICALL Java_com_mascill_serialport_SerialPort_close
+        (JNIEnv *env, jobject thiz) { }
+
+// GOOD
+/**
+ * Closes the serial port file descriptor stored in Java field `mFd`.
+ *
+ * Maps to `com.mascill.serialport.SerialPort.close()`.
+ * Safe to call only after a successful `open()`. Does not throw.
+ */
+JNIEXPORT void JNICALL Java_com_mascill_serialport_SerialPort_close
+        (JNIEnv *env, jobject thiz)
+```

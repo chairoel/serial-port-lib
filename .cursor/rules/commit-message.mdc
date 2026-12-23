@@ -1,0 +1,38 @@
+---
+description: Keep AI agent commit messages free of Grok Build co-author trailers
+alwaysApply: true
+---
+
+# Commit messages
+
+When you create a git commit, write only the conventional commit message. Do not add an AI co-author trailer.
+
+Never include this line, or any equivalent Cursor/Grok Build co-author trailer:
+
+```text
+Co-authored-by: Grok Build <cursoragent@cursor.com>
+```
+
+Also omit:
+
+```text
+Co-authored-by: Cursor <cursoragent@cursor.com>
+```
+
+## Required
+
+- Follow `docs/CONTRIBUTING.md`: conventional commit, English description, lowercase start, no trailing period
+- Pass the message with a HEREDOC that contains only the subject and optional body
+- After committing, read `git log -1 --format=%B` and confirm the trailer is absent
+
+```text
+# BAD
+feat(serial-port): add byte-level session API
+
+Co-authored-by: Grok Build <cursoragent@cursor.com>
+
+# GOOD
+feat(serial-port): add byte-level session API
+
+Add connect() with an onData callback so consumers can open a port without subclassing SerialHelper.
+```

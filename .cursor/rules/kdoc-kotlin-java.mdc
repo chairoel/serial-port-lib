@@ -1,0 +1,42 @@
+---
+description: Require KDoc on new or changed Kotlin/Java declarations, following public-API best practices
+globs: **/*.kt,**/*.java
+alwaysApply: true
+---
+
+# KDoc for Kotlin and Java
+
+When adding or changing Kotlin/Java code, complete the new or changed declarations with KDoc. Write KDoc in English.
+
+## What to document
+
+- Public and internal types, constructors, functions, properties, and constants
+- `external` / JNI methods: purpose, parameters, return value, errors, and threading
+- Behavior that is not obvious from the signature: thread, locking, nullability, units, side effects, and failure modes
+- Keep existing KDoc in sync when the declaration or behavior changes
+
+Skip KDoc only for trivial private members whose name and signature already explain the behavior.
+
+## Best practice
+
+- Use `/** ... */`. First sentence is a short summary.
+- Document every parameter with `@param`, non-`Unit` returns with `@return`, and declared failures with `@throws`.
+- Link related API with `[Type]` or `[member]`.
+- State callback thread, whether a call is blocking, and whether it is safe to call repeatedly.
+- Do not restate the signature. Do not leave empty or placeholder comments.
+
+```kotlin
+// BAD
+fun connect(portName: String, baudRate: Int) { }
+
+// GOOD
+/**
+ * Opens `/dev/<portName>` and keeps the port until [disconnect].
+ *
+ * @param portName device node name without the `/dev/` prefix
+ * @param baudRate serial speed in bits per second
+ * @return `true` if the port was opened
+ * @throws IOException if the device node cannot be opened
+ */
+fun connect(portName: String, baudRate: Int): Boolean
+```
