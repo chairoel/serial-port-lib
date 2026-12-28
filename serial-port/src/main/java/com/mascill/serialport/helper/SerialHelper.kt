@@ -1,6 +1,6 @@
 package com.mascill.serialport.helper
 
-import com.mascill.serialport.SerialPort
+import com.mascill.serialport.access.SerialPort
 import com.mascill.serialport.helper.thread.ReadThread
 import com.mascill.serialport.helper.thread.SendThread
 import java.io.File

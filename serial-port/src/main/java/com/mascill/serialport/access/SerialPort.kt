@@ -1,4 +1,4 @@
-package com.mascill.serialport
+package com.mascill.serialport.access
 
 import android.util.Log
 import java.io.File
@@ -9,7 +9,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 
-
 /**
  * JNI wrapper around a Linux serial device node.
  *
@@ -19,7 +18,7 @@ import java.io.OutputStream
  * @param baudrate serial speed in bits per second
  * @param flags when `true`, applies 8 data bits, 1 stop bit, and [parity]
  * @param parity `0` none, `1` even, `2` odd, `3` mark, `4` space
- * @throws IOException if the device node cannot be opened
+ * @throws java.io.IOException if the device node cannot be opened
  *
  * @author
  *  <p>
@@ -51,7 +50,7 @@ class SerialPort(
     /**
      * Closes the native file descriptor stored in [mFd].
      *
-     * Maps to `Java_com_mascill_serialport_SerialPort_close`.
+     * Maps to `Java_com_mascill_serialport_access_SerialPort_close`.
      * Safe to call only after a successful constructor. Does not throw.
      */
     external fun close()
@@ -59,7 +58,7 @@ class SerialPort(
     /**
      * Applies [parity] to the already-open device.
      *
-     * Maps to `Java_com_mascill_serialport_SerialPort_setParity`.
+     * Maps to `Java_com_mascill_serialport_access_SerialPort_setParity`.
      * Does not throw; native failures are logged.
      *
      * @param parity `0` none, `1` even, `2` odd, `3` mark, `4` space
@@ -82,7 +81,7 @@ class SerialPort(
         /**
          * Opens the device node and returns a [FileDescriptor], or `null` on failure.
          *
-         * Maps to `Java_com_mascill_serialport_SerialPort_open`.
+         * Maps to `Java_com_mascill_serialport_access_SerialPort_open`.
          * Must stay `@JvmStatic` so the JNI signature matches the C function.
          * Blocking. The native side releases the UTF path chars before returning.
          *

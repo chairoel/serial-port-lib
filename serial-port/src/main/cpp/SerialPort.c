@@ -240,12 +240,12 @@ static int set_serial_port(int file_fd, int baud, int databits, int parity, int 
 }
 
 /*
- * Class:     android_serialport_SerialPort
+ * Class:     android_serialport_access_SerialPort
  * Method:    open
  * Signature: (Ljava/lang/String;II)Ljava/io/FileDescriptor;
  */
 
-JNIEXPORT jobject JNICALL Java_com_mascill_serialport_SerialPort_open
+JNIEXPORT jobject JNICALL Java_com_mascill_serialport_access_SerialPort_open
         (JNIEnv *env, jclass clazz, jstring path, jint baudrate, jboolean flags, jint parity) {
 
     speed_t speed;
@@ -312,11 +312,11 @@ JNIEXPORT jobject JNICALL Java_com_mascill_serialport_SerialPort_open
 }
 
 /*
- * Class:     cedric_serial_SerialPort
+ * Class:     cedric_serial_access_SerialPort
  * Method:    close
  * Signature: ()V
  */
-JNIEXPORT void JNICALL Java_com_mascill_serialport_SerialPort_close
+JNIEXPORT void JNICALL Java_com_mascill_serialport_access_SerialPort_close
         (JNIEnv *env, jobject thiz) {
     jclass SerialPortClass = (*env)->GetObjectClass(env, thiz);
     jclass FileDescriptorClass = (*env)->FindClass(env, "java/io/FileDescriptor");
@@ -331,7 +331,7 @@ JNIEXPORT void JNICALL Java_com_mascill_serialport_SerialPort_close
     close(descriptor);
 }
 
-JNIEXPORT void JNICALL Java_com_mascill_serialport_SerialPort_setParity
+JNIEXPORT void JNICALL Java_com_mascill_serialport_access_SerialPort_setParity
         (JNIEnv *env, jobject thiz, jint parity) {
     // Ambil file descriptor dari Java object (pola sama seperti close())
     jclass SerialPortClass = (*env)->GetObjectClass(env, thiz);
