@@ -80,6 +80,7 @@ interface SerialModuleAccess {
      *
      * If any reply byte arrived, the collected bytes are returned even when
      * [isComplete] is still false. If no byte arrived, the result is a failure.
+     * [disconnect] ends the wait immediately and returns a failure.
      *
      * @param data bytes to write
      * @param timeout total wait for reply bytes after the write
@@ -87,7 +88,7 @@ interface SerialModuleAccess {
      * @param hasFrameStart `true` when the bytes so far already contain a frame start
      * @param isComplete `true` when the bytes so far are one complete frame
      * @return collected reply bytes, or a failure on write error, timeout with no data,
-     * or a closed port
+     * [disconnect], or a closed port
      */
     suspend fun sendAndReceive(
         data: ByteArray,
@@ -98,10 +99,16 @@ interface SerialModuleAccess {
     ): Result<ByteArray>
 
     /**
-     * Closes the session port.
+     * Closes the session port and stops work that is waiting on that port.
      *
      * Safe to call repeatedly, including when no port is open, and from `onDestroy`.
-     * May block briefly while the native descriptor is closed.
+     * Does not wait for [sendAndReceive] to reach [timeout][sendAndReceive]. An in-flight
+     * [sendAndReceive] or send returns a failure. [isConnected] becomes `false` at once.
+     *
+     * A native open or write that is already running is not aborted in the kernel.
+     * If [connect] is still opening, this call marks the session closed; [connect] then
+     * closes the port and returns a failure. May block briefly while the native
+     * descriptor is closed.
      */
     fun disconnect()
 

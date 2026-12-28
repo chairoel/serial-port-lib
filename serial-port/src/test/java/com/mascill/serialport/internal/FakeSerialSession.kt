@@ -9,7 +9,9 @@ internal class FakeSerialSession : SerialSession {
     var openShouldFail: Boolean = false
     var writeShouldFail: Boolean = false
     var replyOnWrite: ByteArray? = null
+    var onOpen: (() -> Unit)? = null
 
+    @Volatile
     private var opened: Boolean = false
     private var onData: ((ByteArray) -> Unit)? = null
 
@@ -25,6 +27,7 @@ internal class FakeSerialSession : SerialSession {
         onData: (ByteArray) -> Unit,
     ) {
         if (openShouldFail) throw IOException("open failed")
+        onOpen?.invoke()
         opened = true
         this.onData = onData
     }

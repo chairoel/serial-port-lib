@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -44,12 +45,19 @@ internal class DefaultSerialModuleAccess(
 
     private val sessionLock = Mutex()
     private val writeMutex = Mutex()
+    private val stateLock = Any()
 
     @Volatile
     private var session: SerialSession? = null
 
     @Volatile
+    private var opening: SerialSession? = null
+
+    @Volatile
     private var requestSink: Channel<ByteArray>? = null
+
+    @Volatile
+    private var connectGeneration: Int = 0
 
     override val isConnected: Boolean
         get() = session?.isOpen == true
@@ -67,6 +75,10 @@ internal class DefaultSerialModuleAccess(
             }
 
             val next = sessionFactory()
+            val generation = synchronized(stateLock) {
+                opening = next
+                connectGeneration
+            }
             try {
                 withContext(ioDispatcher) {
                     next.open(
@@ -80,16 +92,24 @@ internal class DefaultSerialModuleAccess(
                     closeQuietly(next)
                     throw CancellationException("Connect cancelled after the port opened")
                 }
-                clearIncoming()
-                session = next
-                Result.success(Unit)
+                synchronized(stateLock) {
+                    if (connectGeneration != generation) {
+                        closeQuietly(next)
+                        opening = null
+                        return@withLock Result.failure(IOException("Port disconnected"))
+                    }
+                    clearIncoming()
+                    session = next
+                    opening = null
+                    Result.success(Unit)
+                }
             } catch (e: CancellationException) {
                 withContext(NonCancellable + ioDispatcher) { closeQuietly(next) }
-                session = null
+                clearOpening(next)
                 throw e
             } catch (e: Exception) {
                 withContext(NonCancellable + ioDispatcher) { closeQuietly(next) }
-                session = null
+                clearOpening(next)
                 Result.failure(e)
             }
         }
@@ -133,10 +153,18 @@ internal class DefaultSerialModuleAccess(
     }
 
     override fun disconnect() {
-        val current = session
-        session = null
-        requestSink = null
-        closeQuietly(current)
+        val toClose: List<SerialSession>
+        val sink: Channel<ByteArray>?
+        synchronized(stateLock) {
+            connectGeneration += 1
+            toClose = listOfNotNull(session, opening)
+            session = null
+            opening = null
+            sink = requestSink
+            requestSink = null
+        }
+        sink?.close()
+        toClose.forEach(::closeQuietly)
     }
 
     override fun clearIncoming() {
@@ -193,7 +221,14 @@ internal class DefaultSerialModuleAccess(
             val remainingMs = (deadlineNs - System.nanoTime()) / 1_000_000L
             if (remainingMs <= 0L) break
             val waitMs = if (frameStarted) minOf(remainingMs, idleTimeout.inWholeMilliseconds) else remainingMs
-            val chunk = withTimeoutOrNull(waitMs) { request.receive() } ?: break
+            val chunk = try {
+                withTimeoutOrNull(waitMs) { request.receive() } ?: break
+            } catch (_: ClosedReceiveChannelException) {
+                return Result.failure(IOException("Port disconnected"))
+            }
+            if (!isConnected) {
+                return Result.failure(IOException("Port disconnected"))
+            }
             buffer.write(chunk)
             val snapshot = buffer.toByteArray()
             if (isComplete(snapshot)) break
@@ -207,6 +242,17 @@ internal class DefaultSerialModuleAccess(
             Result.failure(TimeoutException("No serial reply within $timeout"))
         } else {
             Result.success(bytes)
+        }
+    }
+
+    private fun clearOpening(target: SerialSession) {
+        synchronized(stateLock) {
+            if (opening === target) {
+                opening = null
+            }
+            if (session === target) {
+                session = null
+            }
         }
     }
 

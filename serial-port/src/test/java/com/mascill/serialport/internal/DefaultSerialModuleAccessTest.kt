@@ -1,13 +1,18 @@
 package com.mascill.serialport.internal
 
 import com.mascill.serialport.BaudRate
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -162,6 +167,56 @@ class DefaultSerialModuleAccessTest {
     fun baudRateFromBpsRejectsUnknownValues() {
         assertEquals(BaudRate.B2400, BaudRate.fromBps(2400))
         assertEquals(null, BaudRate.fromBps(12345))
+    }
+
+    @Test
+    fun disconnectStopsSendAndReceiveBeforeTimeout() = runTest {
+        val serial = access(FakeSerialSession())
+
+        assertTrue(serial.connect("ttyS1", BaudRate.B9600).isSuccess)
+        val pending = async(UnconfinedTestDispatcher(testScheduler)) {
+            serial.sendAndReceive(
+                data = byteArrayOf(0x10),
+                timeout = 5.seconds,
+                idleTimeout = 5.seconds,
+                isComplete = { false },
+            )
+        }
+
+        serial.disconnect()
+        val result = pending.await()
+
+        assertTrue(result.isFailure)
+        assertFalse(serial.isConnected)
+    }
+
+    @Test
+    fun disconnectDuringConnectLeavesPortClosed() = runTest {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val session = FakeSerialSession().apply {
+            onOpen = {
+                started.countDown()
+                release.await(2, TimeUnit.SECONDS)
+            }
+        }
+        val serial = DefaultSerialModuleAccess(
+            sessionFactory = { session },
+            ioDispatcher = Dispatchers.IO,
+        )
+
+        val pending = async(Dispatchers.IO) {
+            serial.connect("ttyS1", BaudRate.B9600)
+        }
+        assertTrue(withContext(Dispatchers.IO) { started.await(2, TimeUnit.SECONDS) })
+
+        serial.disconnect()
+        release.countDown()
+        val result = pending.await()
+
+        assertTrue(result.isFailure)
+        assertFalse(serial.isConnected)
+        assertFalse(session.isOpen)
     }
 
     private fun kotlinx.coroutines.test.TestScope.access(
