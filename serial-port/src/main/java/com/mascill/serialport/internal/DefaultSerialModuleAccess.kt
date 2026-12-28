@@ -1,0 +1,223 @@
+package com.mascill.serialport.internal
+
+import com.mascill.serialport.BaudRate
+import com.mascill.serialport.Parity
+import com.mascill.serialport.SerialModuleAccess
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.util.concurrent.TimeoutException
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Default [SerialModuleAccess] backed by one [SerialSession].
+ *
+ * @param sessionFactory creates the session used by [connect]
+ * @param portScanner lists device nodes
+ * @param ioDispatcher dispatcher for blocking open, write, and shell work
+ */
+internal class DefaultSerialModuleAccess(
+    private val sessionFactory: () -> SerialSession = { HelperSerialSession() },
+    private val portScanner: PortScanner = ShellPortScanner(),
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : SerialModuleAccess {
+
+    private val incomingChannel = Channel<ByteArray>(
+        capacity = INCOMING_CAPACITY,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+
+    override val incoming: Flow<ByteArray> = incomingChannel.receiveAsFlow()
+
+    private val sessionLock = Mutex()
+    private val writeMutex = Mutex()
+
+    @Volatile
+    private var session: SerialSession? = null
+
+    @Volatile
+    private var requestSink: Channel<ByteArray>? = null
+
+    override val isConnected: Boolean
+        get() = session?.isOpen == true
+
+    override suspend fun connect(
+        portName: String,
+        baudRate: BaudRate,
+        parity: Parity,
+    ): Result<Unit> {
+        return sessionLock.withLock {
+            if (isConnected) {
+                return@withLock Result.failure(
+                    IllegalStateException("Port is already open. Call disconnect() first."),
+                )
+            }
+
+            val next = sessionFactory()
+            try {
+                withContext(ioDispatcher) {
+                    next.open(
+                        path = "/dev/$portName",
+                        baudRate = baudRate.bps,
+                        parity = parity.code,
+                        onData = ::onPayload,
+                    )
+                }
+                if (!currentCoroutineContext().isActive) {
+                    closeQuietly(next)
+                    throw CancellationException("Connect cancelled after the port opened")
+                }
+                clearIncoming()
+                session = next
+                Result.success(Unit)
+            } catch (e: CancellationException) {
+                withContext(NonCancellable + ioDispatcher) { closeQuietly(next) }
+                session = null
+                throw e
+            } catch (e: Exception) {
+                withContext(NonCancellable + ioDispatcher) { closeQuietly(next) }
+                session = null
+                Result.failure(e)
+            }
+        }
+    }
+
+    override suspend fun sendDataBytes(data: ByteArray): Result<Unit> {
+        return writeMutex.withLock { writeOrFail(data) }
+    }
+
+    override suspend fun sendDataText(text: String): Result<Unit> {
+        return sendDataBytes(text.toByteArray(Charsets.UTF_8))
+    }
+
+    override suspend fun sendAndReceive(
+        data: ByteArray,
+        timeout: Duration,
+        idleTimeout: Duration,
+        hasFrameStart: (ByteArray) -> Boolean,
+        isComplete: (ByteArray) -> Boolean,
+    ): Result<ByteArray> {
+        return writeMutex.withLock {
+            if (!isConnected) {
+                return@withLock Result.failure(IOException("Port is not open"))
+            }
+
+            val request = Channel<ByteArray>(Channel.UNLIMITED)
+            requestSink = request
+            try {
+                val writeResult = writeOrFail(data)
+                if (writeResult.isFailure) {
+                    return@withLock Result.failure(
+                        writeResult.exceptionOrNull() ?: IOException("Write failed"),
+                    )
+                }
+                collectReply(request, timeout, idleTimeout, hasFrameStart, isComplete)
+            } finally {
+                requestSink = null
+                request.close()
+            }
+        }
+    }
+
+    override fun disconnect() {
+        val current = session
+        session = null
+        requestSink = null
+        closeQuietly(current)
+    }
+
+    override fun clearIncoming() {
+        while (incomingChannel.tryReceive().isSuccess) {
+            // Drop leftover chunks.
+        }
+    }
+
+    override suspend fun getListPort(): List<String> {
+        return withContext(ioDispatcher) { portScanner.listPorts() }
+    }
+
+    override suspend fun getSerialDeviceTtyUSB(): String? {
+        return withContext(ioDispatcher) { portScanner.findDockTtyUsb() }
+    }
+
+    private fun onPayload(payload: ByteArray) {
+        val copy = payload.copyOf()
+        val sink = requestSink
+        if (sink != null) {
+            sink.trySend(copy)
+        } else {
+            incomingChannel.trySend(copy)
+        }
+    }
+
+    private suspend fun writeOrFail(data: ByteArray): Result<Unit> {
+        val current = session
+        if (current == null || !current.isOpen) {
+            return Result.failure(IOException("Port is not open"))
+        }
+        return try {
+            withContext(ioDispatcher) { current.write(data) }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun collectReply(
+        request: Channel<ByteArray>,
+        timeout: Duration,
+        idleTimeout: Duration,
+        hasFrameStart: (ByteArray) -> Boolean,
+        isComplete: (ByteArray) -> Boolean,
+    ): Result<ByteArray> {
+        val buffer = ByteArrayOutputStream()
+        var frameStarted = false
+        val deadlineNs = System.nanoTime() + timeout.inWholeNanoseconds
+
+        while (true) {
+            val remainingMs = (deadlineNs - System.nanoTime()) / 1_000_000L
+            if (remainingMs <= 0L) break
+            val waitMs = if (frameStarted) minOf(remainingMs, idleTimeout.inWholeMilliseconds) else remainingMs
+            val chunk = withTimeoutOrNull(waitMs) { request.receive() } ?: break
+            buffer.write(chunk)
+            val snapshot = buffer.toByteArray()
+            if (isComplete(snapshot)) break
+            if (!frameStarted) {
+                frameStarted = hasFrameStart(snapshot)
+            }
+        }
+
+        val bytes = buffer.toByteArray()
+        return if (bytes.isEmpty()) {
+            Result.failure(TimeoutException("No serial reply within $timeout"))
+        } else {
+            Result.success(bytes)
+        }
+    }
+
+    private fun closeQuietly(target: SerialSession?) {
+        try {
+            target?.close()
+        } catch (_: Exception) {
+        }
+    }
+
+    private companion object {
+        const val INCOMING_CAPACITY = 256
+    }
+}

@@ -15,7 +15,7 @@ import java.security.InvalidParameterException
  *
  * 串口辅助工具类 (Serial port auxiliary tools)
  *
- * Subclasses implement [onDataReceived]. Prefer [com.mascill.serialport.access.SerialModuleAccess]
+ * Subclasses implement [onDataReceived]. Prefer [com.mascill.serialport.SerialModuleAccess]
  * for new consumers.
  *
  * @param sPort absolute device path, for example `/dev/ttyS1`
@@ -27,7 +27,7 @@ import java.security.InvalidParameterException
  * <li><a href ="https://github.com/chairoel">2. Chairul Amri (Translator)</a> 2015-09-01</li>
  */
 
-abstract class SerialHelper @JvmOverloads constructor(
+internal abstract class SerialHelper @JvmOverloads constructor(
     private var sPort: String = "/dev/tty",
     private var iBaudRate: Int = 115200
 ) {

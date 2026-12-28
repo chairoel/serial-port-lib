@@ -19,4 +19,11 @@
     <string name="parametererr">Open Com failed:Parameter error.</string>
     <string name="port_name" translatable="false">Port Name</string>
     <string name="dock_model">Dock</string>
+    <string name="hardware_serial_title">Nomor Seri Hardware</string>
+    <string name="hardware_serial_loading">Memuat…</string>
+    <string name="hardware_serial_source">Sumber: %1$s</string>
+    <string name="hardware_serial_copy">Salin</string>
+    <string name="hardware_serial_refresh">Muat ulang</string>
+    <string name="hardware_serial_copied">Nomor seri disalin ke clipboard</string>
+    <string name="hardware_serial_empty">Nomor seri tidak tersedia</string>
 </resources>

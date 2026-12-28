@@ -26,7 +26,7 @@ import java.io.OutputStream
  *  <li><a href ="https://github.com/chairoel">2. Chairul Amri (Translator)</a> 2015-09-01</li>
  */
 
-class SerialPort(
+internal class SerialPort(
     device: File,
     baudrate: Int,
     flags: Boolean,

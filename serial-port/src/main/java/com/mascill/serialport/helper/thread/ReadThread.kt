@@ -9,7 +9,7 @@ package com.mascill.serialport.helper.thread
  * @param nPort port index written as the first byte of each delivered buffer
  * @param onDataReceived invoked on this thread with each framed buffer
  */
-class ReadThread(
+internal class ReadThread(
     private val inputProvider: () -> java.io.InputStream?,
     private val nPort: Byte,
     private val onDataReceived: (ByteArray) -> Unit
