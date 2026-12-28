@@ -1,0 +1,175 @@
+package com.mascill.serialport.internal
+
+import com.mascill.serialport.BaudRate
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class DefaultSerialModuleAccessTest {
+
+    @Test
+    fun sendAndReceiveReturnsCompleteReply() = runTest {
+        val session = FakeSerialSession().apply {
+            replyOnWrite = byteArrayOf(0x01, 0x02, 0x03)
+        }
+        val serial = access(session)
+
+        assertTrue(serial.connect("ttyS1", BaudRate.B9600).isSuccess)
+        val result = serial.sendAndReceive(
+            data = byteArrayOf(0x10),
+            timeout = 500.milliseconds,
+            idleTimeout = 50.milliseconds,
+            isComplete = { it.size >= 3 },
+        )
+
+        assertTrue(result.isSuccess)
+        assertArrayEquals(byteArrayOf(0x01, 0x02, 0x03), result.getOrThrow())
+        serial.disconnect()
+    }
+
+    @Test
+    fun sendAndReceiveFailsWhenNoReplyArrives() = runTest {
+        val serial = access(FakeSerialSession())
+
+        assertTrue(serial.connect("ttyS1", BaudRate.B9600).isSuccess)
+        val result = serial.sendAndReceive(
+            data = byteArrayOf(0x10),
+            timeout = 80.milliseconds,
+            idleTimeout = 20.milliseconds,
+            isComplete = { false },
+        )
+
+        assertTrue(result.isFailure)
+        serial.disconnect()
+    }
+
+    @Test
+    fun sendAndReceiveReturnsPartialBytesAfterIdle() = runTest {
+        val session = FakeSerialSession().apply {
+            replyOnWrite = byteArrayOf(0x55)
+        }
+        val serial = access(session)
+
+        assertTrue(serial.connect("ttyS1", BaudRate.B9600).isSuccess)
+        val result = serial.sendAndReceive(
+            data = byteArrayOf(0x10),
+            timeout = 400.milliseconds,
+            idleTimeout = 40.milliseconds,
+            hasFrameStart = { it.isNotEmpty() },
+            isComplete = { false },
+        )
+
+        assertTrue(result.isSuccess)
+        assertArrayEquals(byteArrayOf(0x55), result.getOrThrow())
+        serial.disconnect()
+    }
+
+    @Test
+    fun incomingDoesNotReceiveRequestReply() = runTest {
+        val session = FakeSerialSession().apply {
+            replyOnWrite = byteArrayOf(0x0A)
+        }
+        val serial = access(session)
+        val incoming = mutableListOf<ByteArray>()
+        val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
+            serial.incoming.collect { incoming += it }
+        }
+
+        assertTrue(serial.connect("ttyS1", BaudRate.B9600).isSuccess)
+        val result = serial.sendAndReceive(
+            data = byteArrayOf(0x10),
+            timeout = 300.milliseconds,
+            idleTimeout = 40.milliseconds,
+            isComplete = { it.isNotEmpty() },
+        )
+
+        assertTrue(result.isSuccess)
+        assertTrue(incoming.isEmpty())
+        collector.cancel()
+        serial.disconnect()
+    }
+
+    @Test
+    fun sequentialRequestsDoNotMixReplies() = runTest {
+        val session = FakeSerialSession()
+        val serial = access(session)
+
+        assertTrue(serial.connect("ttyS1", BaudRate.B9600).isSuccess)
+
+        session.replyOnWrite = byteArrayOf(0x01)
+        val first = serial.sendAndReceive(
+            data = byteArrayOf(0x11),
+            timeout = 300.milliseconds,
+            idleTimeout = 40.milliseconds,
+            isComplete = { it.isNotEmpty() },
+        )
+
+        session.replyOnWrite = byteArrayOf(0x02)
+        val second = serial.sendAndReceive(
+            data = byteArrayOf(0x22),
+            timeout = 300.milliseconds,
+            idleTimeout = 40.milliseconds,
+            isComplete = { it.isNotEmpty() },
+        )
+
+        assertArrayEquals(byteArrayOf(0x01), first.getOrThrow())
+        assertArrayEquals(byteArrayOf(0x02), second.getOrThrow())
+        serial.disconnect()
+    }
+
+    @Test
+    fun sendAndReceiveFailsWhenConnectFailed() = runTest {
+        val session = FakeSerialSession().apply { openShouldFail = true }
+        val serial = access(session)
+
+        assertTrue(serial.connect("ttyS1", BaudRate.B9600).isFailure)
+        val result = serial.sendAndReceive(
+            data = byteArrayOf(0x10),
+            timeout = 50.milliseconds,
+            isComplete = { true },
+        )
+
+        assertTrue(result.isFailure)
+        assertFalse(serial.isConnected)
+    }
+
+    @Test
+    fun incomingReceivesPayloadOutsideRequest() = runTest {
+        val session = FakeSerialSession()
+        val serial = access(session)
+        val received = async(UnconfinedTestDispatcher(testScheduler)) {
+            serial.incoming.first()
+        }
+
+        assertTrue(serial.connect("ttyS1", BaudRate.B9600).isSuccess)
+        session.emit(byteArrayOf(0x42))
+
+        assertArrayEquals(byteArrayOf(0x42), received.await())
+        serial.disconnect()
+    }
+
+    @Test
+    fun baudRateFromBpsRejectsUnknownValues() {
+        assertEquals(BaudRate.B2400, BaudRate.fromBps(2400))
+        assertEquals(null, BaudRate.fromBps(12345))
+    }
+
+    private fun kotlinx.coroutines.test.TestScope.access(
+        session: FakeSerialSession,
+    ): DefaultSerialModuleAccess {
+        return DefaultSerialModuleAccess(
+            sessionFactory = { session },
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
+    }
+}
