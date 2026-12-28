@@ -102,7 +102,34 @@ serial.disconnect()
 
 > **Note:** The library communicates directly with Linux device nodes (`/dev/tty*`). Ensure your Android device or board exposes the serial port you want to use.
 
-Cancelling a coroutine does not abort a native open or write that is already running. `disconnect()` closes the port.
+Cancelling a coroutine does not abort a native open or write that is already running. `disconnect()` closes the port, ends a waiting `sendAndReceive()`, and makes in-flight `connect()` or send calls fail.
+
+### Share one instance per port
+
+`SerialModuleAccess()` is not a singleton. Every call returns a new, independent instance.
+
+An instance only knows about the port that it opened itself, and the library does not lock the device node. Two instances can therefore open the same port. Each received byte is read only once, so the data is split between them and neither one gets the complete message.
+
+```kotlin
+// Wrong: two instances reading the same port
+val a = SerialModuleAccess()
+val b = SerialModuleAccess()
+
+a.connect("ttyS1", BaudRate.B9600) // succeeds
+b.connect("ttyS1", BaudRate.B9600) // can also succeed
+```
+
+Create the instance once and share it. Use your dependency injection framework as a singleton, or a plain Kotlin `object`:
+
+```kotlin
+object SerialProvider {
+    val serial = SerialModuleAccess()
+}
+```
+
+Use separate instances only for different ports.
+
+`DeviceInfo()` holds no port and no `Context`, so creating it more than once is safe.
 
 ## <br>
 
