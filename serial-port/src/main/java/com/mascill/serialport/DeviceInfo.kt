@@ -8,7 +8,7 @@ import com.mascill.serialport.internal.DefaultDeviceInfo
  *
  * This is not a serial-port API. Use [SerialModuleAccess] to open `/dev/tty*` nodes.
  */
-public interface DeviceInfo {
+interface DeviceInfo {
     /**
      * Reads the Android device hardware serial.
      *
