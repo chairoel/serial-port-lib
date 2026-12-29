@@ -12,6 +12,7 @@ import com.mascill.serialport.sample.AssistBean
 import com.mascill.serialport.sample.AssistFormStore
 import com.mascill.serialport.sample.R
 import com.mascill.serialport.sample.ui.theme.SampleUiTokens
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -57,14 +58,38 @@ private const val TX_NOISE_HOLD_MS = 5_000L
 private const val TX_NOISE_SETTLE_MS = 500L
 
 /**
+ * Idle gap that closes the current RX line, in milliseconds.
+ *
+ * On the sample device a burst split across reads pauses about 170 ms, and a
+ * continuous receive can deliver the next chunk about 270 ms later. 300 ms
+ * joins those pieces and still starts a new line after a longer receive gap.
+ * The timer does not look at payload contents.
+ */
+private const val RX_LINE_IDLE_MS = 300L
+
+/** Sentinel index used when no RX terminal row is open. */
+private const val NO_RX_LINE_INDEX = -1
+
+/** Closed post-TX noise window, in elapsed realtime milliseconds. */
+private const val NOISE_WINDOW_CLOSED_MS = 0L
+
+/** Size of a payload that contains no bytes. */
+private const val EMPTY_PAYLOAD_SIZE = 0
+
+/** Empty payload used before the first write. */
+private val EMPTY_PAYLOAD = ByteArray(EMPTY_PAYLOAD_SIZE)
+
+/**
  * Holds serial-sample state for the Compose [com.mascill.serialport.sample.MainActivity].
  *
  * Owns one [SerialModuleAccess] session. Incoming bytes are collected on
  * [viewModelScope] and appended to the terminal while connected. Successful
- * writes are appended as TX lines. Non-text RX that arrives during or just
- * after a write is omitted, because that burst changes even when the TX
- * payload stays the same. Safe to keep across configuration changes;
- * [onCleared] disconnects the port.
+ * writes are appended as TX lines. Incoming chunks are joined into one RX
+ * line until CR/LF or a short idle gap, so a burst is not broken across
+ * rows and a later burst starts a new row.
+ * Non-text RX that arrives during or just after a write is omitted,
+ * because that burst changes even when the TX payload stays the same. Safe
+ * to keep across configuration changes; [onCleared] disconnects the port.
  */
 class SerialSampleViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -76,12 +101,23 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
     private val defaultBaudIndex =
         BaudRate.entries.indexOf(BaudRate.B115200).coerceAtLeast(SampleUiTokens.FIRST_INDEX)
     private var loopSendJob: Job? = null
+    private var rxIdleJob: Job? = null
+    private val rxPending = ByteArrayOutputStream()
+    private var rxLineOpen = false
+
+    /**
+     * Index of the open RX row in [SerialSampleUiState.terminalLines].
+     *
+     * [NO_RX_LINE_INDEX] when no RX row is open. TX rows may be appended after
+     * this index, so later RX bytes still update the same frame.
+     */
+    private var rxLineIndex = NO_RX_LINE_INDEX
 
     /** Last bytes written by [send] or the loop, used to keep TX/RX loopback visible. */
-    private var lastTxPayload: ByteArray = ByteArray(0)
+    private var lastTxPayload: ByteArray = EMPTY_PAYLOAD
 
     /** [SystemClock.elapsedRealtime] deadline until which non-text RX after TX is ignored. */
-    private var ignoreNoisyRxUntilMs: Long = 0L
+    private var ignoreNoisyRxUntilMs: Long = NOISE_WINDOW_CLOSED_MS
 
     private val _uiState = MutableStateFlow(
         SerialSampleUiState(
@@ -108,7 +144,7 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch {
             serialAccess.incoming.collect { payload ->
                 if (_uiState.value.connected && shouldDisplayRx(payload)) {
-                    appendTerminal(TerminalDirection.RX, payload)
+                    appendRxChunk(payload)
                 }
             }
         }
@@ -276,6 +312,7 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
     /** Clears the terminal and the send field. Stops a running loop first. */
     fun clearIo() {
         stopLoopSend()
+        resetRxLine()
         _uiState.update { it.copy(terminalLines = emptyList(), sendText = "") }
     }
 
@@ -325,7 +362,8 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
     fun disconnect() {
         stopLoopSend()
         serialAccess.disconnect()
-        ignoreNoisyRxUntilMs = 0L
+        ignoreNoisyRxUntilMs = NOISE_WINDOW_CLOSED_MS
+        resetRxLine()
         _uiState.update { it.copy(connected = false, connectedPort = null) }
     }
 
@@ -399,6 +437,7 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
     override fun onCleared() {
         stopLoopSend()
         persistForm()
+        resetRxLine()
         serialAccess.disconnect()
         super.onCleared()
     }
@@ -500,6 +539,87 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
     }
 
     /**
+     * Adds [payload] to the open RX line and restarts the idle close timer.
+     *
+     * CR/LF ends a line immediately. Bytes after the last break stay on the
+     * open line until more data arrives or [RX_LINE_IDLE_MS] elapses.
+     *
+     * @param payload bytes read from the open port
+     */
+    private fun appendRxChunk(payload: ByteArray) {
+        rxPending.write(payload)
+        val split = splitSerialPayloadLines(rxPending.toByteArray())
+        split.completeLines.forEach { line ->
+            publishRxLine(line, closeAfter = true)
+        }
+        rxPending.reset()
+        if (split.remainder.isNotEmpty()) {
+            rxPending.write(split.remainder)
+            publishRxLine(split.remainder, closeAfter = false)
+            rxIdleJob?.cancel()
+            rxIdleJob = viewModelScope.launch {
+                delay(RX_LINE_IDLE_MS)
+                closeRxLine()
+            }
+        } else {
+            closeRxLine()
+        }
+    }
+
+    /**
+     * Shows [payload] on the current RX line, or starts a new RX line.
+     *
+     * The open RX row is updated by [rxLineIndex], so a TX row written while
+     * the frame is still arriving does not split that frame.
+     *
+     * @param payload bytes that belong to this RX line
+     * @param closeAfter `true` when the line is complete
+     */
+    private fun publishRxLine(payload: ByteArray, closeAfter: Boolean) {
+        val text = formatSerialPayload(payload)
+        _uiState.update { state ->
+            val lines = state.terminalLines.toMutableList()
+            val openIndex = rxLineIndex
+            if (rxLineOpen && openIndex in lines.indices &&
+                lines[openIndex].direction == TerminalDirection.RX
+            ) {
+                lines[openIndex] = TerminalLine(TerminalDirection.RX, text)
+            } else {
+                lines += TerminalLine(TerminalDirection.RX, text)
+                rxLineIndex = lines.lastIndex
+            }
+            val trimmed = trimTerminalLines(lines)
+            state.copy(terminalLines = trimmed)
+        }
+        rxLineOpen = !closeAfter
+        if (closeAfter) {
+            rxLineIndex = NO_RX_LINE_INDEX
+        }
+    }
+
+    /**
+     * Marks the current RX line complete so the next chunk starts a new row.
+     *
+     * Safe to call when no RX line is open.
+     */
+    private fun closeRxLine() {
+        rxIdleJob?.cancel()
+        rxIdleJob = null
+        rxPending.reset()
+        rxLineOpen = false
+        rxLineIndex = NO_RX_LINE_INDEX
+    }
+
+    /**
+     * Drops any unfinished RX line state without writing it to the terminal.
+     *
+     * Used by [clearIo], [disconnect], and [onCleared].
+     */
+    private fun resetRxLine() {
+        closeRxLine()
+    }
+
+    /**
      * Appends one formatted TX or RX line and drops the oldest lines past the cap.
      *
      * @param direction whether [payload] was written or read
@@ -508,15 +628,28 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
     private fun appendTerminal(direction: TerminalDirection, payload: ByteArray) {
         val line = TerminalLine(direction, formatSerialPayload(payload))
         _uiState.update { state ->
-            val next = state.terminalLines + line
-            state.copy(
-                terminalLines = if (next.size > MAX_TERMINAL_LINES) {
-                    next.takeLast(MAX_TERMINAL_LINES)
-                } else {
-                    next
-                },
-            )
+            state.copy(terminalLines = trimTerminalLines(state.terminalLines + line))
         }
+    }
+
+    /**
+     * Keeps the newest [MAX_TERMINAL_LINES] rows and shifts [rxLineIndex] when
+     * older rows are dropped.
+     *
+     * @param lines terminal rows after an append or RX update
+     * @return the capped row list
+     */
+    private fun trimTerminalLines(lines: List<TerminalLine>): List<TerminalLine> {
+        if (lines.size <= MAX_TERMINAL_LINES) return lines
+        val dropped = lines.size - MAX_TERMINAL_LINES
+        if (rxLineIndex > NO_RX_LINE_INDEX) {
+            rxLineIndex -= dropped
+            if (rxLineIndex <= NO_RX_LINE_INDEX) {
+                rxLineOpen = false
+                rxLineIndex = NO_RX_LINE_INDEX
+            }
+        }
+        return lines.takeLast(MAX_TERMINAL_LINES)
     }
 
     private fun emitMessage(message: String) {

@@ -129,6 +129,7 @@ private fun TerminalLineRow(line: TerminalLine) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(SampleUiTokens.SPACE_SM),
+        verticalAlignment = Alignment.Top,
     ) {
         Text(
             text = stringResource(if (sent) R.string.terminal_tx else R.string.terminal_rx),
