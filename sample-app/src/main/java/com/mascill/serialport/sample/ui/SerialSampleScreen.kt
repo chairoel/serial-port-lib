@@ -120,7 +120,7 @@ fun SerialSampleScreen(
                             horizontalArrangement = Arrangement.spacedBy(SampleUiTokens.SPACE_MD),
                         ) {
                             TerminalCard(
-                                receivedText = state.receivedText,
+                                lines = state.terminalLines,
                                 onClear = viewModel::clearIo,
                                 modifier = Modifier
                                     .weight(TERMINAL_PANE_WEIGHT)
@@ -142,7 +142,7 @@ fun SerialSampleScreen(
                             verticalArrangement = Arrangement.spacedBy(SampleUiTokens.SPACE_MD),
                         ) {
                             TerminalCard(
-                                receivedText = state.receivedText,
+                                lines = state.terminalLines,
                                 onClear = viewModel::clearIo,
                                 modifier = Modifier
                                     .fillMaxWidth()

@@ -35,12 +35,16 @@ private const val DEFAULT_INTERVAL_MS = 500L
 /** Smallest loop-send delay after parsing, in milliseconds. */
 private const val MIN_INTERVAL_MS = 1L
 
+/** Maximum TX/RX lines kept in the terminal. Older lines are dropped. */
+private const val MAX_TERMINAL_LINES = 500
+
 /**
  * Holds serial-sample state for the Compose [com.mascill.serialport.sample.MainActivity].
  *
  * Owns one [SerialModuleAccess] session. Incoming bytes are collected on
- * [viewModelScope] and appended to [uiState] while connected. Safe to keep across
- * configuration changes; [onCleared] disconnects the port.
+ * [viewModelScope] and appended to the terminal while connected. Successful
+ * writes are appended as TX lines. Safe to keep across configuration changes;
+ * [onCleared] disconnects the port.
  */
 class SerialSampleViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -78,9 +82,7 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch {
             serialAccess.incoming.collect { payload ->
                 if (_uiState.value.connected) {
-                    _uiState.update { state ->
-                        state.copy(receivedText = state.receivedText + String(payload))
-                    }
+                    appendTerminal(TerminalDirection.RX, payload)
                 }
             }
         }
@@ -245,10 +247,10 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
         _uiState.update { it.copy(loopSendEnabled = enabled) }
     }
 
-    /** Clears the incoming terminal and the send field. Stops a running loop first. */
+    /** Clears the terminal and the send field. Stops a running loop first. */
     fun clearIo() {
         stopLoopSend()
-        _uiState.update { it.copy(receivedText = "", sendText = "") }
+        _uiState.update { it.copy(terminalLines = emptyList(), sendText = "") }
     }
 
     /**
@@ -325,7 +327,10 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
         val data = _uiState.value.sendText
         viewModelScope.launch {
             serialAccess.sendDataText(data)
-                .onSuccess { emitMessage("Kirim berhasil") }
+                .onSuccess {
+                    appendTerminal(TerminalDirection.TX, data.toByteArray(Charsets.UTF_8))
+                    emitMessage("Kirim berhasil")
+                }
                 .onFailure { emitMessage(it.message ?: "Kirim gagal") }
         }
     }
@@ -377,11 +382,13 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
             emitMessage("Kirim berulang dimulai")
             try {
                 while (isActive && serialAccess.isConnected) {
-                    val result = serialAccess.sendDataText(_uiState.value.sendText)
+                    val payload = _uiState.value.sendText
+                    val result = serialAccess.sendDataText(payload)
                     if (result.isFailure) {
                         emitMessage(result.exceptionOrNull()?.message ?: "Kirim gagal")
                         break
                     }
+                    appendTerminal(TerminalDirection.TX, payload.toByteArray(Charsets.UTF_8))
                     delay(resolveIntervalMs())
                 }
             } finally {
@@ -414,6 +421,26 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
             it.copy(
                 sendText = data.getSendA(),
                 sendIntervalMs = data.sTimeA.ifBlank { SampleUiTokens.DEFAULT_INTERVAL_TEXT },
+            )
+        }
+    }
+
+    /**
+     * Appends one formatted TX or RX line and drops the oldest lines past the cap.
+     *
+     * @param direction whether [payload] was written or read
+     * @param payload raw serial bytes
+     */
+    private fun appendTerminal(direction: TerminalDirection, payload: ByteArray) {
+        val line = TerminalLine(direction, formatSerialPayload(payload))
+        _uiState.update { state ->
+            val next = state.terminalLines + line
+            state.copy(
+                terminalLines = if (next.size > MAX_TERMINAL_LINES) {
+                    next.takeLast(MAX_TERMINAL_LINES)
+                } else {
+                    next
+                },
             )
         }
     }

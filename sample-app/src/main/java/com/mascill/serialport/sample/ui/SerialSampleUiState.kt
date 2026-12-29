@@ -18,7 +18,7 @@ import com.mascill.serialport.sample.ui.theme.SampleUiTokens
  * @property dockMode `true` when connect should use the USB dock `ttyUSB*` node
  * @property connected `true` after a successful serial connect
  * @property connectedPort port name of the open session, or `null`
- * @property receivedText accumulated incoming payload text
+ * @property terminalLines sent and received payloads shown in the terminal
  * @property sendText payload typed by the user
  * @property sendIntervalMs delay between repeated writes, in milliseconds
  * @property loopSendEnabled `true` when Send repeats until stopped
@@ -38,7 +38,7 @@ data class SerialSampleUiState(
     val dockMode: Boolean = false,
     val connected: Boolean = false,
     val connectedPort: String? = null,
-    val receivedText: String = "",
+    val terminalLines: List<TerminalLine> = emptyList(),
     val sendText: String = "",
     val sendIntervalMs: String = SampleUiTokens.DEFAULT_INTERVAL_TEXT,
     val loopSendEnabled: Boolean = false,
