@@ -10,6 +10,7 @@ internal class FakeSerialSession : SerialSession {
     var writeShouldFail: Boolean = false
     var replyOnWrite: ByteArray? = null
     var onOpen: (() -> Unit)? = null
+    var onClose: (() -> Unit)? = null
 
     @Volatile
     private var opened: Boolean = false
@@ -40,6 +41,7 @@ internal class FakeSerialSession : SerialSession {
     }
 
     override fun close() {
+        onClose?.invoke()
         opened = false
         onData = null
     }

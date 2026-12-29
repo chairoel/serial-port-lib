@@ -9,8 +9,11 @@ import java.util.concurrent.TimeoutException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
@@ -18,6 +21,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -28,7 +32,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * @param sessionFactory creates the session used by [connect]
  * @param portScanner lists device nodes
- * @param ioDispatcher dispatcher for blocking open, write, and shell work
+ * @param ioDispatcher dispatcher for blocking open, write, close, and shell work
  */
 internal class DefaultSerialModuleAccess(
     private val sessionFactory: () -> SerialSession = { HelperSerialSession() },
@@ -59,6 +63,12 @@ internal class DefaultSerialModuleAccess(
     @Volatile
     private var connectGeneration: Int = 0
 
+    /** Runs native close off the caller thread, so a slow driver cannot freeze it. */
+    private val closeScope = CoroutineScope(SupervisorJob() + ioDispatcher)
+
+    /** Latest close started by [disconnect]; [connect] waits for it. Guarded by [stateLock]. */
+    private var closing: Job? = null
+
     override val isConnected: Boolean
         get() = session?.isOpen == true
 
@@ -74,10 +84,21 @@ internal class DefaultSerialModuleAccess(
                 )
             }
 
+            val generation: Int
+            val previousClose: Job?
+            synchronized(stateLock) {
+                generation = connectGeneration
+                previousClose = closing
+            }
+            // The device node must be released before it is opened again.
+            previousClose?.join()
+
             val next = sessionFactory()
-            val generation = synchronized(stateLock) {
+            synchronized(stateLock) {
+                if (connectGeneration != generation) {
+                    return@withLock Result.failure(IOException("Port disconnected"))
+                }
                 opening = next
-                connectGeneration
             }
             try {
                 withContext(ioDispatcher) {
@@ -85,23 +106,31 @@ internal class DefaultSerialModuleAccess(
                         path = "/dev/$portName",
                         baudRate = baudRate.bps,
                         parity = parity.code,
-                        onData = ::onPayload,
+                        // Drop bytes that arrive while this session is being closed.
+                        onData = { if (connectGeneration == generation) onPayload(it) },
                     )
                 }
                 if (!currentCoroutineContext().isActive) {
-                    closeQuietly(next)
+                    // The catch block below closes the port on the IO dispatcher.
                     throw CancellationException("Connect cancelled after the port opened")
                 }
-                synchronized(stateLock) {
-                    if (connectGeneration != generation) {
-                        closeQuietly(next)
+                val published = synchronized(stateLock) {
+                    if (connectGeneration == generation) {
+                        clearIncoming()
+                        session = next
                         opening = null
-                        return@withLock Result.failure(IOException("Port disconnected"))
+                        true
+                    } else {
+                        false
                     }
-                    clearIncoming()
-                    session = next
-                    opening = null
+                }
+                if (published) {
                     Result.success(Unit)
+                } else {
+                    // Close outside stateLock: disconnect() takes that lock on the caller thread.
+                    withContext(NonCancellable + ioDispatcher) { closeQuietly(next) }
+                    clearOpening(next)
+                    Result.failure(IOException("Port disconnected"))
                 }
             } catch (e: CancellationException) {
                 withContext(NonCancellable + ioDispatcher) { closeQuietly(next) }
@@ -153,18 +182,23 @@ internal class DefaultSerialModuleAccess(
     }
 
     override fun disconnect() {
-        val toClose: List<SerialSession>
         val sink: Channel<ByteArray>?
         synchronized(stateLock) {
             connectGeneration += 1
-            toClose = listOfNotNull(session, opening)
+            val toClose = listOfNotNull(session, opening)
             session = null
             opening = null
             sink = requestSink
             requestSink = null
+            if (toClose.isNotEmpty()) {
+                val previous = closing
+                closing = closeScope.launch {
+                    previous?.join()
+                    toClose.forEach(::closeQuietly)
+                }
+            }
         }
         sink?.close()
-        toClose.forEach(::closeQuietly)
     }
 
     override fun clearIncoming() {

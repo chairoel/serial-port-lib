@@ -102,7 +102,7 @@ serial.disconnect()
 
 > **Note:** The library communicates directly with Linux device nodes (`/dev/tty*`). Ensure your Android device or board exposes the serial port you want to use.
 
-Cancelling a coroutine does not abort a native open or write that is already running. `disconnect()` closes the port, ends a waiting `sendAndReceive()`, and makes in-flight `connect()` or send calls fail.
+Cancelling a coroutine does not abort a native open or write that is already running. `disconnect()` returns without blocking, ends a waiting `sendAndReceive()`, and makes an in-flight `connect()` fail. A write that is already running is not aborted and may still succeed. The port is closed in the background, and the next `connect()` on the same instance waits until that is done.
 
 ### Share one instance per port
 

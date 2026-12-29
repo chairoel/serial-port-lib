@@ -34,7 +34,8 @@ interface SerialModuleAccess {
      * If the port opens after cancellation, the implementation closes it again.
      *
      * Safe to call from multiple threads. A second call while the port is open fails
-     * and leaves the existing session open.
+     * and leaves the existing session open. After [disconnect], suspends until the
+     * previous port has been closed.
      *
      * @param portName device node name without the `/dev/` prefix
      * @param baudRate serial speed
@@ -99,16 +100,21 @@ interface SerialModuleAccess {
     ): Result<ByteArray>
 
     /**
-     * Closes the session port and stops work that is waiting on that port.
+     * Disconnects the session and stops work that is waiting on that port.
      *
      * Safe to call repeatedly, including when no port is open, and from `onDestroy`.
-     * Does not wait for [sendAndReceive] to reach [timeout][sendAndReceive]. An in-flight
-     * [sendAndReceive] or send returns a failure. [isConnected] becomes `false` at once.
+     * Does not wait for [sendAndReceive] to reach [timeout][sendAndReceive]. A waiting
+     * [sendAndReceive] returns a failure. [isConnected] becomes `false` at once.
      *
-     * A native open or write that is already running is not aborted in the kernel.
+     * A native open or write that is already running is not aborted in the kernel,
+     * so a send that is already writing may still report success.
      * If [connect] is still opening, this call marks the session closed; [connect] then
-     * closes the port and returns a failure. May block briefly while the native
-     * descriptor is closed.
+     * closes the port and returns a failure.
+     *
+     * Does not block, so it is safe on the main thread. The device node is closed on
+     * [kotlinx.coroutines.Dispatchers.IO] and may still be open when this call returns,
+     * because some serial drivers are slow to close. The next [connect] on this instance
+     * waits for that close. Another instance or process does not.
      */
     fun disconnect()
 
