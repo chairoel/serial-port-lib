@@ -8,7 +8,7 @@ package com.mascill.serialport.helper
  * <li><a>1. benjaminwan</a></li>
  * <li><a href ="https://github.com/chairoel">2. Chairul Amri (Translator)</a> 2015-09-01</li>
  */
-object DataFormatUtils {
+internal object DataFormatUtils {
 
     // -------------------------------------------------------
     /**

@@ -71,6 +71,9 @@ jobs:
       - name: Build library (release)
         run: ./gradlew :serial-port:clean :serial-port:assembleRelease
 
+      - name: Run library unit tests
+        run: ./gradlew :serial-port:testDebugUnitTest
+
   sample-app:
     needs: changes
     if: needs.changes.outputs.sample == 'true' || needs.changes.outputs.library == 'true' || needs.changes.outputs.shared_build == 'true'

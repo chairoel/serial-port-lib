@@ -110,6 +110,7 @@ Workflow CI selalu start pada Pull Request. Job yang tidak relevan akan di-skip,
 Build yang dijalankan:
 
 - library: `./gradlew :serial-port:assembleRelease`
+- library unit test: `./gradlew :serial-port:testDebugUnitTest`
 - sample-app: `./gradlew :sample-app:assembleDebug`
 
 ### Cek tipe PR
@@ -135,21 +136,22 @@ Nilai `VERSION_NAME` di [`gradle.properties`](../gradle.properties) ikut diperba
 
 Commit yang hanya mengubah folder yang dikecualikan tidak dihitung. Jika satu rilis berisi beberapa jenis commit, yang dipakai adalah bump terbesar:
 
-- ada breaking change → MAJOR
+- ada breaking change pada versi `0.x` → MINOR
+- ada breaking change pada versi `1.0.0` atau lebih baru → MAJOR
 - tidak ada breaking change, tetapi ada `feat` → MINOR
 - tidak ada keduanya, tetapi ada `fix`, `perf`, `refactor`, atau `build` → PATCH
 - hanya `docs` atau `chore` → tidak ada rilis
 
-Contoh jika versi sekarang `0.2.17`:
+Contoh jika versi sekarang `0.3.0`:
 
 | Isi rilis | Versi berikutnya |
 |-----------|------------------|
-| ada `fix` / `perf` / `refactor` / `build` | `0.2.18` |
-| ada `feat` | `0.3.0` |
-| ada breaking change | `1.0.0` |
+| ada `fix` / `perf` / `refactor` / `build` | `0.3.1` |
+| ada `feat` | `0.4.0` |
+| ada breaking change | `0.4.0` |
 | hanya `docs` / `chore` | tidak ada rilis |
 
-Karena versi masih `0.x`, library ini belum dianggap API stabil. Breaking change tetap menaikkan MAJOR ke `1.0.0` pada konfigurasi saat ini.
+Karena versi masih `0.x`, library ini belum dianggap API stabil. Breaking change menaikkan MINOR, bukan MAJOR ke `1.0.0`.
 
 ## Kapan angka versi berubah
 
@@ -208,6 +210,7 @@ Catatan:
 - [ ] Commit memakai conventional commit
 - [ ] Tidak ada bump versi manual
 - [ ] Library berubah: `./gradlew :serial-port:assembleRelease` sukses
+- [ ] Library berubah: `./gradlew :serial-port:testDebugUnitTest` sukses
 - [ ] Sample-app atau library berubah: `./gradlew :sample-app:assembleDebug` sukses
 - [ ] PR menjelaskan cara uji
 - [ ] Tidak ada file lokal atau secret yang ikut ter-commit

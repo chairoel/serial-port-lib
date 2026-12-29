@@ -8,27 +8,27 @@
 extern "C" {
 #endif
 /*
- * Class:     com_mascill_serialport_SerialPort
+ * Class:     com_mascill_serialport_access_SerialPort
  * Method:    open
  * Signature: (Ljava/lang/String;IZI)Ljava/io/FileDescriptor;
  */
-JNIEXPORT jobject JNICALL Java_com_mascill_serialport_SerialPort_open
+JNIEXPORT jobject JNICALL Java_com_mascill_serialport_access_SerialPort_open
         (JNIEnv *, jclass, jstring, jint, jboolean, jint);
 
 /*
- * Class:     com_mascill_serialport_SerialPort
+ * Class:     com_mascill_serialport_access_SerialPort
  * Method:    close
  * Signature: ()V
  */
-JNIEXPORT void JNICALL Java_com_mascill_serialport_SerialPort_close
+JNIEXPORT void JNICALL Java_com_mascill_serialport_access_SerialPort_close
         (JNIEnv *, jobject);
 
 /*
- * Class:     com_mascill_serialport_SerialPort
+ * Class:     com_mascill_serialport_access_SerialPort
  * Method:    setParity
  * Signature: (I)V
  */
-JNIEXPORT void JNICALL Java_com_mascill_serialport_SerialPort_setParity
+JNIEXPORT void JNICALL Java_com_mascill_serialport_access_SerialPort_setParity
         (JNIEnv *, jobject, jint);
 
 #ifdef __cplusplus

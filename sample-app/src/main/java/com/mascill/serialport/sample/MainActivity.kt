@@ -1,52 +1,59 @@
 package com.mascill.serialport.sample
 
+// import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.SharedPreferences
+// import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.util.Base64
-import android.util.Log
 import android.view.View
 import android.view.ViewGroup
-import android.widget.*
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.EditText
+import android.widget.Spinner
+import android.widget.Toast
+import android.widget.ToggleButton
+// import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
-import com.mascill.serialport.access.SerialModuleAccess
-import com.mascill.serialport.access.SerialControl
-import com.mascill.serialport.constant.BaudRates
-import com.mascill.serialport.constant.ParityOptions
-import com.mascill.serialport.helper.AssistBean
-import com.mascill.serialport.helper.SerialHelper
-import com.mascill.serialport.helper.thread.DispatchQueueThread
+// import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.mascill.serialport.BaudRate
+import com.mascill.serialport.DeviceInfo
+import com.mascill.serialport.HardwareSerialInfo
+import com.mascill.serialport.Parity
+import com.mascill.serialport.SerialModuleAccess
 import com.mascill.serialport.sample.databinding.ActivityMainBinding
-import java.io.*
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.ObjectInputStream
+import java.io.ObjectOutputStream
 import kotlin.system.exitProcess
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
 
-    // --- Serial helpers
-    private lateinit var serialControl: SerialHelper
-    private val serialAccess by lazy { SerialModuleAccess() }
-    private var dispatchQueue: DispatchQueueThread? = null
+    private val serialAccess = SerialModuleAccess()
+    private val deviceInfo = DeviceInfo()
 
-    // --- UI
     private lateinit var etDisplayData: EditText
     private lateinit var etInputData: EditText
     private lateinit var etTimeSendData: EditText
     private lateinit var etManualPortName: EditText
     private lateinit var swMode: SwitchCompat
+    private var hardwareSerial: HardwareSerialInfo? = null
 
-    @Volatile private var isRun: Boolean = true
     private var assistData: AssistBean = AssistBean()
     private var isConnected: Boolean = false
-
-    private val sFileName = "ComAssistant"
-    private val sLineName = "AssistData"
-
     private var isDockModel: Boolean = false
 
     private lateinit var portAdapter: HintAdapter
@@ -55,26 +62,101 @@ class MainActivity : AppCompatActivity() {
         getSharedPreferences(PREFS_SPINNER, MODE_PRIVATE)
     }
 
-    // Ensure UI updates run on main thread
-    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+    // Optional: request READ_PHONE_STATE for the Build.getSerial() fallback.
+    // private val phonePermissionLauncher = registerForActivityResult(
+    //     ActivityResultContracts.RequestPermission(),
+    // ) {
+    //     loadHardwareSerial()
+    // }
 
     private class HintAdapter(
         context: Context,
         layoutId: Int,
-        data: MutableList<String>
+        data: MutableList<String>,
     ) : ArrayAdapter<String>(context, layoutId, data) {
-        override fun isEnabled(position: Int): Boolean = position != 0 // 0 = hint
+        override fun isEnabled(position: Int): Boolean = position != 0
         override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
             return super.getDropDownView(position, convertView, parent)
         }
     }
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        etDisplayData = binding.editTextRecDisp1
+        etInputData = binding.editTextCOMA
+        etTimeSendData = binding.editTextTimeCOMA
+        etManualPortName = binding.editTextManualPort
+        swMode = binding.swMode
+
+        binding.btnCopySerial.setOnClickListener { copyHardwareSerial() }
+        binding.btnRefreshSerial.setOnClickListener { loadHardwareSerial() }
+        loadHardwareSerial()
+        // requestPhonePermissionThenLoadSerial()
+
+        lifecycleScope.launch {
+            serialAccess.incoming.collect { payload ->
+                withContext(Dispatchers.Main) {
+                    if (isConnected) {
+                        etDisplayData.append(String(payload))
+                    }
+                }
+            }
+        }
+
+        swMode.setOnCheckedChangeListener { _, isChecked ->
+            isDockModel = isChecked
+            showMessage(if (isChecked) "Fitur diaktifkan" else "Fitur dinonaktifkan")
+            if (isChecked) {
+                lifecycleScope.launch {
+                    val tty = serialAccess.getSerialDeviceTtyUSB()
+                    showMessage(tty ?: "Dock ttyUSB tidak ditemukan")
+                }
+            }
+        }
+
+        binding.btnClear.setOnClickListener {
+            etDisplayData.setText("")
+            etInputData.setText("")
+        }
+
+        binding.btnSendData.setOnClickListener {
+            if (!serialAccess.isConnected) {
+                showMessage("Port belum terhubung")
+                return@setOnClickListener
+            }
+            val data = etInputData.text.toString()
+            lifecycleScope.launch {
+                serialAccess.sendDataText(data)
+                    .onSuccess { showMessage("Kirim berhasil") }
+                    .onFailure { showMessage(it.message ?: "Kirim gagal") }
+            }
+        }
+
+        setupBaudRateSpinner(binding.SpinnerBaudRateCOMA)
+        setupPortSpinner(binding.spinnerPortList)
+
+        val toggleButtonCOMA: ToggleButton = binding.toggleButtonCOMA
+        toggleButtonCOMA.setOnCheckedChangeListener { _, isChecked ->
+            if (isChecked) {
+                connectUsingAccess(binding.spinnerPortList, binding.SpinnerBaudRateCOMA, toggleButtonCOMA)
+            } else {
+                isConnected = false
+                serialAccess.disconnect()
+            }
+        }
+    }
+
     private fun setupBaudRateSpinner(spinner: Spinner) {
-        val adapter = BaudRates.adapter(this)
+        val labels = BaudRate.entries.map { it.bps.toString() }
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels).also {
+            it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
         spinner.adapter = adapter
-        val savedIdx = spinnerPrefs
-            .getInt(KEY_BAUD_IDX, BaudRates.defaultIndex)
-            .coerceIn(0, adapter.count - 1)
+        val defaultIndex = BaudRate.entries.indexOf(BaudRate.B115200).coerceAtLeast(0)
+        val savedIdx = spinnerPrefs.getInt(KEY_BAUD_IDX, defaultIndex).coerceIn(0, adapter.count - 1)
         spinner.setSelection(savedIdx)
         spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
@@ -93,92 +175,31 @@ class MainActivity : AppCompatActivity() {
         spinner.setSelection(0)
         spinner.isEnabled = false
 
-        Thread {
-            val ports: List<String?> = serialAccess.getListPort()
+        lifecycleScope.launch {
+            val ports = serialAccess.getListPort()
             val finalList = buildList {
                 add("Pilih port…")
-                addAll(ports.filterNotNull().filter { it.isNotBlank() }.distinct())
+                addAll(ports.filter { it.isNotBlank() }.distinct())
             }
-            runOnUiThread {
-                portAdapter.clear()
-                portAdapter.addAll(finalList)
-                spinner.isEnabled = finalList.size > 1
+            portAdapter.clear()
+            portAdapter.addAll(finalList)
+            spinner.isEnabled = finalList.size > 1
 
-                val savedPort = spinnerPrefs.getString(KEY_PORT_NAME, null)
-                val idx = if (savedPort != null) portAdapter.getPosition(savedPort) else 0
-                spinner.setSelection(if (idx >= 0) idx else 0)
+            val savedPort = spinnerPrefs.getString(KEY_PORT_NAME, null)
+            val idx = if (savedPort != null) portAdapter.getPosition(savedPort) else 0
+            spinner.setSelection(if (idx >= 0) idx else 0)
 
-                spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                    override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                        if (position > 0) { // bukan hint
-                            portAdapter.getItem(position)?.let {
-                                spinnerPrefs.edit().putString(KEY_PORT_NAME, it).apply()
-                            }
+            spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    if (position > 0) {
+                        portAdapter.getItem(position)?.let {
+                            spinnerPrefs.edit().putString(KEY_PORT_NAME, it).apply()
                         }
                     }
-                    override fun onNothingSelected(parent: AdapterView<*>?) {}
                 }
-            }
-        }.start()
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        binding = ActivityMainBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-
-        etDisplayData = binding.editTextRecDisp1
-        etInputData = binding.editTextCOMA
-        etTimeSendData = binding.editTextTimeCOMA
-        etManualPortName = binding.editTextManualPort
-        swMode = binding.swMode
-
-        swMode.setOnCheckedChangeListener { _, isChecked ->
-            isDockModel = isChecked
-            showMessage(if (isChecked) "Fitur diaktifkan" else "Fitur dinonaktifkan")
-            if (isChecked) Log.d(TAG, "CheckComA: masuk ${serialAccess.getSerialDeviceTtyUSB()}")
-        }
-
-        binding.btnClear.setOnClickListener {
-            etDisplayData.setText("")
-            etInputData.setText("")
-        }
-
-        binding.btnSendData.setOnClickListener {
-            if (!::serialControl.isInitialized || !serialControl.isOpen) {
-                showMessage("Port belum terhubung")
-                return@setOnClickListener
-            }
-            val data = etInputData.text.toString()
-            serialAccess.sendDataSerial(serialControl, data) { ok, msg ->
-                if (!ok) Log.e("SerialSend", msg)
-                showMessage(if (ok) "Kirim berhasil" else msg)
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
             }
         }
-
-        val spinnerBaudRateCOMA: Spinner = binding.SpinnerBaudRateCOMA
-        setupBaudRateSpinner(spinnerBaudRateCOMA)
-
-        val spinnerPortList: Spinner = binding.spinnerPortList
-        setupPortSpinner(spinnerPortList)
-
-        val toggleButtonCOMA: ToggleButton = binding.toggleButtonCOMA
-        toggleButtonCOMA.setOnCheckedChangeListener { _, isChecked ->
-            if (isChecked) {
-                connectUsingAccess(spinnerPortList, spinnerBaudRateCOMA, toggleButtonCOMA)
-            } else {
-                isConnected = false
-                closeComPort(serialControl)
-            }
-        }
-    }
-
-    private fun ensureDispatchQueue() {
-        if (dispatchQueue != null) return
-        isRun = true
-        dispatchQueue = DispatchQueueThread(onData = { comData ->
-            mainHandler.post { displayRecData(comData) }
-        }).also { it.start() }
     }
 
     private fun connectUsingAccess(spinnerPort: Spinner, spinnerBaudRate: Spinner, toggle: ToggleButton) {
@@ -190,31 +211,28 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val selectedName: String = when {
-            isDockModel -> serialAccess.getSerialDeviceTtyUSB()
-            manualInput.isNotEmpty() -> manualInput
-            else -> spinnerPort.selectedItem.toString()
-        }
-
-        // Pakai SerialControl bawaan yang sudah override onDataReceived -> DispatchQueueThread
-        ensureDispatchQueue()
-        serialControl = SerialControl(selectedName, dispatchQueue!!)
-
-        // Set parity & parameter lain sebelum connect
-        val parity = ParityOptions.valueAt(ParityOptions.defaultIndex)
-        serialControl.setParity(parity)
-
-        val baudVal = BaudRates.valueAt(spinnerBaudRate.selectedItemPosition)
-
-        // Note: SerialModuleAccess.connect akan setPort("/dev/$selectedName") lagi (idempoten)
-        serialAccess.connect(serialControl, selectedName, baudVal) { ok, msg ->
-            if (!ok) {
-                toggle.isChecked = false
-                showMessage(msg)
-                return@connect
+        lifecycleScope.launch {
+            val selectedName: String? = when {
+                isDockModel -> serialAccess.getSerialDeviceTtyUSB()
+                manualInput.isNotEmpty() -> manualInput
+                else -> spinnerPort.selectedItem.toString()
             }
-            isConnected = true
-            showMessage("Terhubung ke $selectedName @ $baudVal")
+            if (selectedName.isNullOrBlank() || selectedName == "Pilih port…") {
+                toggle.isChecked = false
+                showMessage("Port tidak ditemukan")
+                return@launch
+            }
+
+            val baud = BaudRate.entries.getOrElse(spinnerBaudRate.selectedItemPosition) { BaudRate.B115200 }
+            serialAccess.connect(selectedName, baud, Parity.NONE)
+                .onSuccess {
+                    isConnected = true
+                    showMessage("Terhubung ke $selectedName @ ${baud.bps}")
+                }
+                .onFailure {
+                    toggle.isChecked = false
+                    showMessage(it.message ?: "Gagal terhubung")
+                }
         }
     }
 
@@ -225,26 +243,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        ensureDispatchQueue()
         assistData = getAssistData()
         displayAssistData(assistData)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        closeComPort(if (::serialControl.isInitialized) serialControl else null)
-    }
-
-    private fun displayRecData(comRecData: ByteArray) {
-        val nComPort = comRecData[0].toInt()
-        val size = comRecData.size - 1
-        val payload = ByteArray(size)
-        System.arraycopy(comRecData, 1, payload, 0, size)
-        val sMsg = String(payload)
-
-        if (::serialControl.isInitialized && nComPort == serialControl.portIndex && isConnected) {
-            etDisplayData.append(sMsg)
-        }
+        isConnected = false
+        serialAccess.disconnect()
     }
 
     private fun displayAssistData(data: AssistBean) {
@@ -288,26 +294,59 @@ class MainActivity : AppCompatActivity() {
         return data
     }
 
-    private fun closeComPort(comPort: SerialHelper?) {
-        if (comPort != null) {
-            isConnected = false
-            try {
-                comPort.destroySend()
-                comPort.close()
-            } catch (_: Exception) { }
+    override fun onDestroy() {
+        serialAccess.disconnect()
+        super.onDestroy()
+        android.os.Process.killProcess(android.os.Process.myPid())
+        exitProcess(0)
+    }
+
+    // Optional: READ_PHONE_STATE is only needed for Build.getSerial().
+    // private fun requestPhonePermissionThenLoadSerial() {
+    //     val granted = ContextCompat.checkSelfPermission(
+    //         this,
+    //         Manifest.permission.READ_PHONE_STATE,
+    //     ) == PackageManager.PERMISSION_GRANTED
+    //     if (granted) {
+    //         loadHardwareSerial()
+    //     } else {
+    //         loadHardwareSerial()
+    //         phonePermissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
+    //     }
+    // }
+
+    private fun loadHardwareSerial() {
+        binding.tvSerialNumber.setText(R.string.hardware_serial_loading)
+        binding.tvSerialSource.text = ""
+        binding.btnCopySerial.isEnabled = false
+        lifecycleScope.launch {
+            val info = deviceInfo.getHardwareSerialNumber(applicationContext)
+            displayHardwareSerial(info)
         }
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        if (dispatchQueue != null) {
-            isRun = false
-            dispatchQueue?.stopRunning()
-            dispatchQueue = null
+    private fun displayHardwareSerial(info: HardwareSerialInfo?) {
+        hardwareSerial = info
+        if (info == null) {
+            binding.tvSerialNumber.setText(R.string.hardware_serial_empty)
+            binding.tvSerialSource.text = ""
+            binding.btnCopySerial.isEnabled = false
+            return
         }
-        closeComPort(if (::serialControl.isInitialized) serialControl else null)
-        android.os.Process.killProcess(android.os.Process.myPid())
-        exitProcess(0)
+        binding.tvSerialNumber.text = info.value
+        binding.tvSerialSource.text = getString(R.string.hardware_serial_source, info.source.name)
+        binding.btnCopySerial.isEnabled = true
+    }
+
+    private fun copyHardwareSerial() {
+        val serial = hardwareSerial?.value
+        if (serial.isNullOrBlank()) {
+            showMessage(getString(R.string.hardware_serial_empty))
+            return
+        }
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("hardware_serial", serial))
+        showMessage(getString(R.string.hardware_serial_copied))
     }
 
     private fun showMessage(msg: String) {
@@ -315,9 +354,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        private var TAG = MainActivity::class.java.simpleName
         private const val PREFS_SPINNER = "spinner_prefs"
         private const val KEY_BAUD_IDX = "baud_idx"
         private const val KEY_PORT_NAME = "port_name"
+        private const val sFileName = "ComAssistant"
+        private const val sLineName = "AssistData"
     }
 }

@@ -77,9 +77,9 @@ Salinan itu **tertinggal** dari `v0.2.17` pada JNI/`SerialPort.c` dan `SerialHel
 
 Fitur nomor seri sudah punya plan terpisah:
 
-- `docs/dev/PLAN_HARDWARE_SERIAL_NUMBER.md`
+- `docs/dev/PLAN_DEVICE_INFO_AND_PUBLIC_API.md`
 
-Plan itu sudah di-merge sebagai docs. Implementasi kodenya belum ada di `master`. Langkah 2 di file ini mengikuti keputusan plan tersebut, terutama: **jangan pakai `ANDROID_ID` sebagai nomor seri hardware**.
+Plan nomor seri yang lama sudah dihapus. Implementasi mengikuti bagian 5 plan baru: API `DeviceInfo`, hasil `null` jika gagal, dan **jangan pakai `ANDROID_ID` sebagai nomor seri hardware**.
 
 ---
 
@@ -190,7 +190,7 @@ Urutan yang disarankan: dua PR library terpisah.
 1. **PR A — perbaikan kirim:** `SerialHelper.send()` dan pengaman `SendThread`
 2. **PR B — fitur nomor seri:** konstanta, helper, API, README
 
-Langkah 3 (`sendDataSerial`) boleh ikut PR A sebagai `refactor`, atau dilewati. Sample-app tidak wajib diubah untuk langkah 1. Sample-app untuk nomor seri mengikuti plan `PLAN_HARDWARE_SERIAL_NUMBER.md` dan boleh jadi PR terpisah karena tidak menaikkan versi library.
+Langkah 3 (`sendDataSerial`) boleh ikut PR A sebagai `refactor`, atau dilewati. Sample-app tidak wajib diubah untuk langkah 1. Sample-app untuk nomor seri mengikuti `PLAN_DEVICE_INFO_AND_PUBLIC_API.md` dan boleh jadi PR terpisah karena tidak menaikkan versi library.
 
 ---
 
@@ -1000,7 +1000,7 @@ Ganti versinya setelah rilis baru terbit. Tambahkan `maven { url = uri("https://
 
 1. Menyalin terjemahan komentar POC
 2. Menimpa `SerialPort.c` dari POC
-3. UI nomor seri di sample-app — ikuti `docs/dev/PLAN_HARDWARE_SERIAL_NUMBER.md` di PR sample-app terpisah
+3. UI nomor seri di sample-app — ikuti `docs/dev/PLAN_DEVICE_INFO_AND_PUBLIC_API.md` di PR sample-app terpisah
 4. Membaca serial alat eksternal di kabel serial
 5. Mengunggah nomor seri ke backend
 6. Mengganti LED POC ke JitPack di dalam plan ini

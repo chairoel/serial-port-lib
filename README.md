@@ -15,7 +15,8 @@ Includes a [sample-app](./sample-app) to demonstrate usage.
 - [✨ Features](#-features)
 - [📦 Installation](#-installation)
 - [🚀 Usage Example](#-usage-example)
-- [🔄 Multi-thread Example](#-multi-thread-example)
+- [🔁 Request and reply](#-request-and-reply)
+- [🔎 Device serial number](#-device-serial-number)
 - [📂 Sample App](#-sample-app)
 - [🖥️ Example Output](#️-example-output)
 - [⚠️ Troubleshooting](#️-troubleshooting)
@@ -26,10 +27,12 @@ Includes a [sample-app](./sample-app) to demonstrate usage.
 
 ## ✨ Features
 
-- Kotlin-first API design
-- Multiple baud rate options via `BaudRates` constants
+- Public API limited to serial communication and device identity
+- `suspend` connect/send and `Flow` for incoming bytes
+- `BaudRate` and `Parity` enums
+- Request-reply helper with timeout
+- Device hardware serial through `DeviceInfo`
 - Native JNI integration using CMake
-- AndroidX compatible
 - Distributed via **JitPack**
 
 ## <br>
@@ -66,66 +69,103 @@ dependencies {
 Access the serial port through `SerialModuleAccess`:
 
 ```kotlin
-import com.mascill.serialport.access.SerialModuleAccess
+import com.mascill.serialport.BaudRate
+import com.mascill.serialport.SerialModuleAccess
+import kotlinx.coroutines.launch
 
 val serial = SerialModuleAccess()
 
-// Opens /dev/ttyS1 as 8N1
-serial.connect("ttyS1", 57600, onData = { bytes ->
-    // RX, called on the read thread (not the main thread)
-}) { ok, msg ->
-    // ok = false if the port could not be opened
+launch {
+    serial.incoming.collect { bytes ->
+        // RX payload, not on the main thread unless you switch
+    }
 }
 
-serial.sendDataBytes(byteArrayOf(0x01, 0x02)) { ok, msg ->
-    // ok = false if the port is closed or the write failed
-}
+serial.connect("ttyS1", BaudRate.B57600)
+    .onSuccess {
+        serial.sendDataBytes(byteArrayOf(0x01, 0x02))
+        serial.sendDataText("Hello")
+    }
 
-// Close when done
 serial.disconnect()
 ```
 
 ### Typical flow:
 
 1. Create one `SerialModuleAccess` per serial port.
-2. Call `connect()` with the port name (without `/dev/`), the baud rate, and an `onData` callback.
-3. Use `sendDataBytes()` to transmit data and check the `ok` result.
-4. Handle incoming data in `onData`. Switch to the main thread before updating the UI.
-5. Check `isConnected` for the port status.
-6. Call `disconnect()` when done. It is safe to call more than once.
+2. Collect `incoming` from one coroutine.
+3. Call `connect()` with the port name (without `/dev/`) and a `BaudRate`. Default parity is `Parity.NONE`.
+4. Use `sendDataBytes()` or `sendDataText()` and check the `Result`.
+5. Call `disconnect()` when done. It is safe to call more than once.
+
+`portName` is written without `/dev/`. Frames are 8 data bits and 1 stop bit.
 
 > **Note:** The library communicates directly with Linux device nodes (`/dev/tty*`). Ensure your Android device or board exposes the serial port you want to use.
 
-## <br>
+Cancelling a coroutine does not abort a native open or write that is already running. `disconnect()` closes the port, ends a waiting `sendAndReceive()`, and makes in-flight `connect()` or send calls fail.
 
-## 🔄 Multi-thread Example
+### Share one instance per port
+
+`SerialModuleAccess()` is not a singleton. Every call returns a new, independent instance.
+
+An instance only knows about the port that it opened itself, and the library does not lock the device node. Two instances can therefore open the same port. Each received byte is read only once, so the data is split between them and neither one gets the complete message.
 
 ```kotlin
-import kotlin.concurrent.thread
-import com.mascill.serialport.access.SerialControl
-import com.mascill.serialport.constant.BaudRates
+// Wrong: two instances reading the same port
+val a = SerialModuleAccess()
+val b = SerialModuleAccess()
 
-val serial = SerialControl("/dev/ttyS1").apply {
-    setBaudRate(BaudRates.B9600)
-    open()
-}
+a.connect("ttyS1", BaudRate.B9600) // succeeds
+b.connect("ttyS1", BaudRate.B9600) // can also succeed
+```
 
-// Reading data in a background thread (your SerialControl overrides onDataReceived)
-thread(start = true) {
-    while (serial.isOpen) {
-        // Data will be dispatched via onDataReceived()
-        Thread.sleep(50)
-    }
-}
+Create the instance once and share it. Use your dependency injection framework as a singleton, or a plain Kotlin `object`:
 
-// Sending heartbeat every second
-thread(start = true) {
-    while (serial.isOpen) {
-        serial.sendTxt("Heartbeat")
-        Thread.sleep(1000)
-    }
+```kotlin
+object SerialProvider {
+    val serial = SerialModuleAccess()
 }
 ```
+
+Use separate instances only for different ports.
+
+`DeviceInfo()` holds no port and no `Context`, so creating it more than once is safe.
+
+## <br>
+
+## 🔁 Request and reply
+
+```kotlin
+serial.sendAndReceive(
+    data = command,
+    isComplete = { bytes -> isFullFrame(bytes) },
+).onSuccess { reply ->
+    // parse reply
+}.onFailure {
+    // no reply, or the write failed
+}
+```
+
+Reply bytes from `sendAndReceive()` are not emitted on `incoming`. Use `clearIncoming()` only for listen-only flows.
+
+## <br>
+
+## 🔎 Device serial number
+
+`DeviceInfo` reads the **Android device** serial, not a port name and not a device on the serial cable.
+
+```kotlin
+import com.mascill.serialport.DeviceInfo
+
+val info = DeviceInfo().getHardwareSerialNumber(applicationContext)
+if (info != null) {
+    // info.value, info.source
+}
+```
+
+`null` means no hardware source succeeded. The library does not return `ANDROID_ID`.
+
+`Build.getSerial()` may need `READ_PHONE_STATE` in the consuming app. The library does not declare that permission. Shell sources such as `getprop ro.serialno` are tried first and do not need root.
 
 ## <br>
 
@@ -134,10 +174,9 @@ thread(start = true) {
 Check the [sample-app](./sample-app) for a full working Android project.  
 It demonstrates how to:
 
-- Open a serial port via `/dev/tty*`
-- Send/receive data
-- Handle callbacks with `onDataReceived`
-- Manage thread dispatch for incoming data
+- Show, copy, and refresh the device hardware serial
+- List `/dev/tty*` ports
+- Open a serial port, send text, and display incoming bytes
 
 ## <br>
 

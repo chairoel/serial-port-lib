@@ -10,7 +10,7 @@ import java.lang.Object
  * @param sendProvider write invoked on this thread for each loop iteration
  * @param delayProvider delay in milliseconds between writes, read on this thread
  */
-class SendThread(
+internal class SendThread(
     private val sendProvider: () -> Unit,
     private val delayProvider: () -> Int
 ) : Thread() {
