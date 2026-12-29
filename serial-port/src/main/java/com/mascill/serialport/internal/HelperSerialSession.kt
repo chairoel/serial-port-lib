@@ -7,6 +7,7 @@ import java.io.IOException
  * [SerialSession] backed by [CallbackSerialHelper].
  */
 internal class HelperSerialSession : SerialSession {
+    @Volatile
     private var helper: CallbackSerialHelper? = null
 
     override val isOpen: Boolean

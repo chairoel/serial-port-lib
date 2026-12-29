@@ -92,10 +92,17 @@ internal abstract class SerialHelper @JvmOverloads constructor(
     /**
      * Stops the read and send threads and closes the native port.
      *
-     * Safe to call when the port is already closed.
+     * Waits up to [READ_JOIN_TIMEOUT_MS] milliseconds for the read thread to exit before
+     * the descriptor is closed. Does not wait when called from the read thread itself.
+     *
+     * Safe to call when the port is already closed, and from multiple threads.
      */
+    @Synchronized
     fun close() {
-        mReadThread?.stopReading()
+        mReadThread?.let { reader ->
+            reader.stopReading()
+            if (reader !== Thread.currentThread()) reader.join(READ_JOIN_TIMEOUT_MS)
+        }
         mReadThread = null
 
         destroySend()
@@ -318,4 +325,9 @@ internal abstract class SerialHelper @JvmOverloads constructor(
      * @param comRecData received buffer including the port-index byte
      */
     protected abstract fun onDataReceived(comRecData: ByteArray)
+
+    private companion object {
+        /** Longest [close] waits for the read thread, in milliseconds. */
+        const val READ_JOIN_TIMEOUT_MS = 500L
+    }
 }

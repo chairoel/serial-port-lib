@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -217,6 +218,80 @@ class DefaultSerialModuleAccessTest {
         assertTrue(result.isFailure)
         assertFalse(serial.isConnected)
         assertFalse(session.isOpen)
+    }
+
+    @Test
+    fun disconnectReturnsWhileCloseIsStillRunning() = runTest {
+        val release = CountDownLatch(1)
+        val session = FakeSerialSession().apply {
+            onClose = { release.await(2, TimeUnit.SECONDS) }
+        }
+        val serial = DefaultSerialModuleAccess(
+            sessionFactory = { session },
+            ioDispatcher = Dispatchers.IO,
+        )
+        assertTrue(serial.connect("ttyS1", BaudRate.B9600).isSuccess)
+
+        val startNs = System.nanoTime()
+        serial.disconnect()
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+        release.countDown()
+
+        assertTrue("disconnect() blocked for $elapsedMs ms", elapsedMs < 500)
+        assertFalse(serial.isConnected)
+    }
+
+    @Test
+    fun connectWaitsForPreviousCloseBeforeOpening() = runTest {
+        val release = CountDownLatch(1)
+        val opened = CountDownLatch(1)
+        val first = FakeSerialSession().apply {
+            onClose = { release.await(2, TimeUnit.SECONDS) }
+        }
+        val second = FakeSerialSession().apply {
+            onOpen = { opened.countDown() }
+        }
+        val sessions = ArrayDeque(listOf(first, second))
+        val serial = DefaultSerialModuleAccess(
+            sessionFactory = { sessions.removeFirst() },
+            ioDispatcher = Dispatchers.IO,
+        )
+        assertTrue(serial.connect("ttyS1", BaudRate.B9600).isSuccess)
+
+        val disconnecting = launch(Dispatchers.IO) { serial.disconnect() }
+        withContext(Dispatchers.IO) { Thread.sleep(100) }
+        val pending = async(Dispatchers.IO) { serial.connect("ttyS1", BaudRate.B9600) }
+
+        assertFalse(withContext(Dispatchers.IO) { opened.await(300, TimeUnit.MILLISECONDS) })
+        release.countDown()
+
+        assertTrue(pending.await().isSuccess)
+        disconnecting.join()
+        serial.disconnect()
+    }
+
+    @Test
+    fun payloadArrivingAfterDisconnectIsDropped() = runTest {
+        val release = CountDownLatch(1)
+        val session = FakeSerialSession().apply {
+            onClose = { release.await(2, TimeUnit.SECONDS) }
+        }
+        val serial = DefaultSerialModuleAccess(
+            sessionFactory = { session },
+            ioDispatcher = Dispatchers.IO,
+        )
+        assertTrue(serial.connect("ttyS1", BaudRate.B9600).isSuccess)
+
+        val disconnecting = launch(Dispatchers.IO) { serial.disconnect() }
+        withContext(Dispatchers.IO) { Thread.sleep(100) }
+        session.emit(byteArrayOf(0x42))
+        release.countDown()
+        disconnecting.join()
+
+        val late = withContext(Dispatchers.IO) {
+            withTimeoutOrNull(200) { serial.incoming.first() }
+        }
+        assertEquals(null, late)
     }
 
     private fun kotlinx.coroutines.test.TestScope.access(
