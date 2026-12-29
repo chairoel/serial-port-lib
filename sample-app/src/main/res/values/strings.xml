@@ -26,4 +26,22 @@
     <string name="hardware_serial_refresh">Muat ulang</string>
     <string name="hardware_serial_copied">Nomor seri disalin ke clipboard</string>
     <string name="hardware_serial_empty">Nomor seri tidak tersedia</string>
+
+    <string name="screen_title">Serial Sample</string>
+    <string name="classic_ui">Classic UI</string>
+    <string name="status_connected">Terhubung</string>
+    <string name="status_disconnected">Terputus</string>
+    <string name="connect">Hubungkan</string>
+    <string name="disconnect">Putuskan</string>
+    <string name="received_data">Data masuk</string>
+    <string name="send_payload">Kirim data</string>
+    <string name="baud_rate">Baud rate</string>
+    <string name="manual_port">Port manual</string>
+    <string name="manual_port_hint">nama tanpa /dev/</string>
+    <string name="select_port">Pilih port</string>
+    <string name="interval_label">Interval</string>
+    <string name="terminal_empty">Belum ada data masuk</string>
+    <string name="connection_section">Koneksi</string>
+    <string name="ports_loading">Memuat port…</string>
+    <string name="no_ports">Tidak ada port</string>
 </resources>

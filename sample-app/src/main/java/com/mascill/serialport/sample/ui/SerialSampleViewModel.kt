@@ -1,0 +1,312 @@
+package com.mascill.serialport.sample.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.mascill.serialport.BaudRate
+import com.mascill.serialport.DeviceInfo
+import com.mascill.serialport.Parity
+import com.mascill.serialport.SerialModuleAccess
+import com.mascill.serialport.sample.AssistBean
+import com.mascill.serialport.sample.AssistFormStore
+import com.mascill.serialport.sample.R
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * Holds serial-sample state for the Compose [com.mascill.serialport.sample.MainActivity].
+ *
+ * Owns one [SerialModuleAccess] session. Incoming bytes are collected on
+ * [viewModelScope] and appended to [uiState] while connected. Safe to keep across
+ * configuration changes; [onCleared] disconnects the port.
+ */
+class SerialSampleViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val serialAccess = SerialModuleAccess()
+    private val deviceInfo = DeviceInfo()
+    private val formStore = AssistFormStore(application)
+
+    private val baudRates = BaudRate.entries.map { it.bps }
+    private val defaultBaudIndex = BaudRate.entries.indexOf(BaudRate.B115200).coerceAtLeast(0)
+
+    private val _uiState = MutableStateFlow(
+        SerialSampleUiState(
+            hardwareSerial = application.getString(R.string.hardware_serial_loading),
+            baudRates = baudRates,
+            selectedBaudIndex = formStore.loadBaudIndex(defaultBaudIndex, baudRates.lastIndex),
+        ),
+    )
+
+    /** Current screen state. Collect from the Compose UI on the main thread. */
+    val uiState: StateFlow<SerialSampleUiState> = _uiState.asStateFlow()
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    /** One-shot user messages such as connect or send results. */
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    init {
+        restoreForm()
+        loadHardwareSerial()
+        loadPorts()
+        viewModelScope.launch {
+            serialAccess.incoming.collect { payload ->
+                if (_uiState.value.connected) {
+                    _uiState.update { state ->
+                        state.copy(receivedText = state.receivedText + String(payload))
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Reloads the hardware serial number shown in the header card.
+     *
+     * Safe to call repeatedly. Does not need `READ_PHONE_STATE` unless every other
+     * source fails and the library falls back to `Build.getSerial()`.
+     */
+    fun loadHardwareSerial() {
+        _uiState.update {
+            it.copy(
+                hardwareSerial = getApplication<Application>().getString(R.string.hardware_serial_loading),
+                hardwareSerialSource = "",
+                serialLoading = true,
+                canCopySerial = false,
+            )
+        }
+        viewModelScope.launch {
+            val info = deviceInfo.getHardwareSerialNumber(getApplication())
+            if (info == null) {
+                _uiState.update {
+                    it.copy(
+                        hardwareSerial = getApplication<Application>().getString(R.string.hardware_serial_empty),
+                        hardwareSerialSource = "",
+                        serialLoading = false,
+                        canCopySerial = false,
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        hardwareSerial = info.value,
+                        hardwareSerialSource = getApplication<Application>().getString(
+                            R.string.hardware_serial_source,
+                            info.source.name,
+                        ),
+                        serialLoading = false,
+                        canCopySerial = true,
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Rescans `/dev/tty*` and restores the last saved port when it is still present.
+     *
+     * Safe to call while connected; the open session is left unchanged.
+     */
+    fun loadPorts() {
+        _uiState.update { it.copy(portsLoading = true) }
+        viewModelScope.launch {
+            val ports = serialAccess.getListPort().filter { it.isNotBlank() }.distinct()
+            val savedPort = formStore.loadPortName()
+            val selected = when {
+                savedPort != null && savedPort in ports -> savedPort
+                else -> _uiState.value.selectedPort?.takeIf { it in ports }
+            }
+            _uiState.update {
+                it.copy(
+                    ports = ports,
+                    selectedPort = selected,
+                    portsLoading = false,
+                )
+            }
+        }
+    }
+
+    /**
+     * Enables or disables dock mode.
+     *
+     * When enabled, looks up the USB dock `ttyUSB*` node and emits a message with
+     * the result. Does not connect by itself.
+     *
+     * @param enabled `true` to prefer the dock port on the next connect
+     */
+    fun setDockMode(enabled: Boolean) {
+        _uiState.update { it.copy(dockMode = enabled) }
+        emitMessage(if (enabled) "Fitur diaktifkan" else "Fitur dinonaktifkan")
+        if (enabled) {
+            viewModelScope.launch {
+                val tty = serialAccess.getSerialDeviceTtyUSB()
+                emitMessage(tty ?: "Dock ttyUSB tidak ditemukan")
+            }
+        }
+    }
+
+    /**
+     * Selects a detected port and persists the choice.
+     *
+     * @param portName device node name without the `/dev/` prefix
+     */
+    fun selectPort(portName: String) {
+        _uiState.update { it.copy(selectedPort = portName) }
+        formStore.savePortName(portName)
+    }
+
+    /**
+     * Updates the optional typed port name.
+     *
+     * A non-blank value is used instead of [SerialSampleUiState.selectedPort] on connect,
+     * unless dock mode is on.
+     *
+     * @param value raw field text
+     */
+    fun updateManualPort(value: String) {
+        _uiState.update { it.copy(manualPort = value) }
+    }
+
+    /**
+     * Selects a baud rate by index and persists it.
+     *
+     * @param index index into [SerialSampleUiState.baudRates]
+     */
+    fun selectBaudIndex(index: Int) {
+        val clamped = index.coerceIn(0, baudRates.lastIndex)
+        _uiState.update { it.copy(selectedBaudIndex = clamped) }
+        formStore.saveBaudIndex(clamped)
+    }
+
+    /**
+     * Updates the outgoing payload text.
+     *
+     * @param value text that [send] will write as UTF-8
+     */
+    fun updateSendText(value: String) {
+        _uiState.update { it.copy(sendText = value) }
+    }
+
+    /**
+     * Updates the persisted interval field.
+     *
+     * The original sample stored this value; send still writes once per tap.
+     *
+     * @param value interval text, typically milliseconds
+     */
+    fun updateSendInterval(value: String) {
+        _uiState.update { it.copy(sendIntervalMs = value.filter { ch -> ch.isDigit() }.take(8)) }
+    }
+
+    /** Clears the incoming terminal and the send field. */
+    fun clearIo() {
+        _uiState.update { it.copy(receivedText = "", sendText = "") }
+    }
+
+    /**
+     * Opens the chosen port at the selected baud rate with [Parity.NONE].
+     *
+     * Port priority matches the XML screen: dock `ttyUSB*`, then manual name, then
+     * the selected list item. Emits a message on success or failure.
+     */
+    fun connect() {
+        val state = _uiState.value
+        val manualInput = state.manualPort.trim()
+        if (!state.dockMode && manualInput.isEmpty() && state.selectedPort.isNullOrBlank()) {
+            emitMessage("Pilih port terlebih dahulu")
+            return
+        }
+        viewModelScope.launch {
+            val selectedName: String? = when {
+                state.dockMode -> serialAccess.getSerialDeviceTtyUSB()
+                manualInput.isNotEmpty() -> manualInput
+                else -> state.selectedPort
+            }
+            if (selectedName.isNullOrBlank()) {
+                emitMessage("Port tidak ditemukan")
+                return@launch
+            }
+            val baud = BaudRate.entries.getOrElse(state.selectedBaudIndex) { BaudRate.B115200 }
+            serialAccess.connect(selectedName, baud, Parity.NONE)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(connected = true, connectedPort = selectedName)
+                    }
+                    emitMessage("Terhubung ke $selectedName @ ${baud.bps}")
+                }
+                .onFailure {
+                    _uiState.update { it.copy(connected = false, connectedPort = null) }
+                    emitMessage(it.message ?: "Gagal terhubung")
+                }
+        }
+    }
+
+    /**
+     * Closes the open port if any.
+     *
+     * Safe to call when already disconnected. Does not block.
+     */
+    fun disconnect() {
+        serialAccess.disconnect()
+        _uiState.update { it.copy(connected = false, connectedPort = null) }
+    }
+
+    /**
+     * Writes [SerialSampleUiState.sendText] to the open port.
+     *
+     * Emits a message when the port is closed or the write fails.
+     */
+    fun send() {
+        if (!serialAccess.isConnected) {
+            emitMessage("Port belum terhubung")
+            return
+        }
+        val data = _uiState.value.sendText
+        viewModelScope.launch {
+            serialAccess.sendDataText(data)
+                .onSuccess { emitMessage("Kirim berhasil") }
+                .onFailure { emitMessage(it.message ?: "Kirim gagal") }
+        }
+    }
+
+    /**
+     * Persists the send form.
+     *
+     * Call from the Activity `onPause` so the XML and Compose screens share the same
+     * stored payload.
+     */
+    fun persistForm() {
+        val state = _uiState.value
+        val data = formStore.loadAssistData()
+        data.sTimeA = state.sendIntervalMs
+        data.isTxt = true
+        data.sendTxtA = state.sendText
+        formStore.saveAssistData(data)
+    }
+
+    override fun onCleared() {
+        persistForm()
+        serialAccess.disconnect()
+        super.onCleared()
+    }
+
+    private fun restoreForm() {
+        val data: AssistBean = formStore.loadAssistData()
+        _uiState.update {
+            it.copy(
+                sendText = data.getSendA(),
+                sendIntervalMs = data.sTimeA.ifBlank { "500" },
+            )
+        }
+    }
+
+    private fun emitMessage(message: String) {
+        _messages.tryEmit(message)
+    }
+}

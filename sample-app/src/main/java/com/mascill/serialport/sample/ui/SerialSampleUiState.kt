@@ -1,0 +1,40 @@
+package com.mascill.serialport.sample.ui
+
+/**
+ * Immutable snapshot of the Compose serial sample screen.
+ *
+ * @property hardwareSerial device serial text, or a loading/empty placeholder
+ * @property hardwareSerialSource source label such as `RO_SERIALNO`, or empty
+ * @property serialLoading `true` while [com.mascill.serialport.DeviceInfo] is reading
+ * @property canCopySerial `true` when [hardwareSerial] is a real value
+ * @property ports detected `/dev/tty*` names, without a placeholder row
+ * @property selectedPort currently chosen port, or `null` if none
+ * @property portsLoading `true` while the port list is being scanned
+ * @property baudRates supported speeds in bits per second
+ * @property selectedBaudIndex index into [baudRates]
+ * @property manualPort optional typed port name; wins over [selectedPort] when not blank
+ * @property dockMode `true` when connect should use the USB dock `ttyUSB*` node
+ * @property connected `true` after a successful serial connect
+ * @property connectedPort port name of the open session, or `null`
+ * @property receivedText accumulated incoming payload text
+ * @property sendText payload typed by the user
+ * @property sendIntervalMs loop interval kept for form persistence; unused by send
+ */
+data class SerialSampleUiState(
+    val hardwareSerial: String = "",
+    val hardwareSerialSource: String = "",
+    val serialLoading: Boolean = true,
+    val canCopySerial: Boolean = false,
+    val ports: List<String> = emptyList(),
+    val selectedPort: String? = null,
+    val portsLoading: Boolean = true,
+    val baudRates: List<Int> = emptyList(),
+    val selectedBaudIndex: Int = 0,
+    val manualPort: String = "",
+    val dockMode: Boolean = false,
+    val connected: Boolean = false,
+    val connectedPort: String? = null,
+    val receivedText: String = "",
+    val sendText: String = "",
+    val sendIntervalMs: String = "500",
+)
