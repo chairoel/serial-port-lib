@@ -11,44 +11,131 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
-private val LightColors = lightColorScheme(
-    primary = Color(0xFF0F6E6B),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFB6EBE7),
-    onPrimaryContainer = Color(0xFF00201F),
-    secondary = Color(0xFF4A6361),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFCCE8E5),
-    onSecondaryContainer = Color(0xFF051F1E),
-    tertiary = Color(0xFF456179),
-    onTertiary = Color(0xFFFFFFFF),
-    background = Color(0xFFF4F7F7),
-    onBackground = Color(0xFF161D1C),
-    surface = Color(0xFFF4F7F7),
-    onSurface = Color(0xFF161D1C),
-    surfaceVariant = Color(0xFFDAE5E3),
-    onSurfaceVariant = Color(0xFF3F4948),
-    outline = Color(0xFF6F7978),
+/** Light fallback primary teal. */
+private val LIGHT_PRIMARY = Color(0xFF0F6E6B)
+
+/** Content color on [LIGHT_PRIMARY]. */
+private val LIGHT_ON_PRIMARY = Color(0xFFFFFFFF)
+
+/** Light fallback primary container. */
+private val LIGHT_PRIMARY_CONTAINER = Color(0xFFB6EBE7)
+
+/** Content color on [LIGHT_PRIMARY_CONTAINER]. */
+private val LIGHT_ON_PRIMARY_CONTAINER = Color(0xFF00201F)
+
+/** Light fallback secondary teal. */
+private val LIGHT_SECONDARY = Color(0xFF4A6361)
+
+/** Content color on [LIGHT_SECONDARY]. */
+private val LIGHT_ON_SECONDARY = Color(0xFFFFFFFF)
+
+/** Light fallback secondary container. */
+private val LIGHT_SECONDARY_CONTAINER = Color(0xFFCCE8E5)
+
+/** Content color on [LIGHT_SECONDARY_CONTAINER]. */
+private val LIGHT_ON_SECONDARY_CONTAINER = Color(0xFF051F1E)
+
+/** Light fallback tertiary blue. */
+private val LIGHT_TERTIARY = Color(0xFF456179)
+
+/** Content color on [LIGHT_TERTIARY]. */
+private val LIGHT_ON_TERTIARY = Color(0xFFFFFFFF)
+
+/** Light fallback background and surface. */
+private val LIGHT_BACKGROUND = Color(0xFFF4F7F7)
+
+/** Content color on [LIGHT_BACKGROUND]. */
+private val LIGHT_ON_BACKGROUND = Color(0xFF161D1C)
+
+/** Light fallback surface variant. */
+private val LIGHT_SURFACE_VARIANT = Color(0xFFDAE5E3)
+
+/** Content color on [LIGHT_SURFACE_VARIANT]. */
+private val LIGHT_ON_SURFACE_VARIANT = Color(0xFF3F4948)
+
+/** Light fallback outline. */
+private val LIGHT_OUTLINE = Color(0xFF6F7978)
+
+/** Dark fallback primary teal. */
+private val DARK_PRIMARY = Color(0xFF9AD0CB)
+
+/** Content color on [DARK_PRIMARY]. */
+private val DARK_ON_PRIMARY = Color(0xFF003735)
+
+/** Dark fallback primary container. */
+private val DARK_PRIMARY_CONTAINER = Color(0xFF00504D)
+
+/** Dark fallback secondary teal. */
+private val DARK_SECONDARY = Color(0xFFB0CCC9)
+
+/** Content color on [DARK_SECONDARY]. */
+private val DARK_ON_SECONDARY = Color(0xFF1B3533)
+
+/** Dark fallback secondary container. */
+private val DARK_SECONDARY_CONTAINER = Color(0xFF324B49)
+
+/** Content color on [DARK_SECONDARY_CONTAINER]. */
+private val DARK_ON_SECONDARY_CONTAINER = Color(0xFFCCE8E5)
+
+/** Dark fallback tertiary blue. */
+private val DARK_TERTIARY = Color(0xFFADCAE6)
+
+/** Content color on [DARK_TERTIARY]. */
+private val DARK_ON_TERTIARY = Color(0xFF143349)
+
+/** Dark fallback background and surface. */
+private val DARK_BACKGROUND = Color(0xFF0E1514)
+
+/** Content color on [DARK_BACKGROUND]. */
+private val DARK_ON_BACKGROUND = Color(0xFFDDE4E3)
+
+/** Dark fallback surface variant. */
+private val DARK_SURFACE_VARIANT = Color(0xFF3F4948)
+
+/** Content color on [DARK_SURFACE_VARIANT]. */
+private val DARK_ON_SURFACE_VARIANT = Color(0xFFBEC9C7)
+
+/** Dark fallback outline. */
+private val DARK_OUTLINE = Color(0xFF899391)
+
+private val LIGHT_COLORS = lightColorScheme(
+    primary = LIGHT_PRIMARY,
+    onPrimary = LIGHT_ON_PRIMARY,
+    primaryContainer = LIGHT_PRIMARY_CONTAINER,
+    onPrimaryContainer = LIGHT_ON_PRIMARY_CONTAINER,
+    secondary = LIGHT_SECONDARY,
+    onSecondary = LIGHT_ON_SECONDARY,
+    secondaryContainer = LIGHT_SECONDARY_CONTAINER,
+    onSecondaryContainer = LIGHT_ON_SECONDARY_CONTAINER,
+    tertiary = LIGHT_TERTIARY,
+    onTertiary = LIGHT_ON_TERTIARY,
+    background = LIGHT_BACKGROUND,
+    onBackground = LIGHT_ON_BACKGROUND,
+    surface = LIGHT_BACKGROUND,
+    onSurface = LIGHT_ON_BACKGROUND,
+    surfaceVariant = LIGHT_SURFACE_VARIANT,
+    onSurfaceVariant = LIGHT_ON_SURFACE_VARIANT,
+    outline = LIGHT_OUTLINE,
 )
 
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFF9AD0CB),
-    onPrimary = Color(0xFF003735),
-    primaryContainer = Color(0xFF00504D),
-    onPrimaryContainer = Color(0xFFB6EBE7),
-    secondary = Color(0xFFB0CCC9),
-    onSecondary = Color(0xFF1B3533),
-    secondaryContainer = Color(0xFF324B49),
-    onSecondaryContainer = Color(0xFFCCE8E5),
-    tertiary = Color(0xFFADCAE6),
-    onTertiary = Color(0xFF143349),
-    background = Color(0xFF0E1514),
-    onBackground = Color(0xFFDDE4E3),
-    surface = Color(0xFF0E1514),
-    onSurface = Color(0xFFDDE4E3),
-    surfaceVariant = Color(0xFF3F4948),
-    onSurfaceVariant = Color(0xFFBEC9C7),
-    outline = Color(0xFF899391),
+private val DARK_COLORS = darkColorScheme(
+    primary = DARK_PRIMARY,
+    onPrimary = DARK_ON_PRIMARY,
+    primaryContainer = DARK_PRIMARY_CONTAINER,
+    onPrimaryContainer = LIGHT_PRIMARY_CONTAINER,
+    secondary = DARK_SECONDARY,
+    onSecondary = DARK_ON_SECONDARY,
+    secondaryContainer = DARK_SECONDARY_CONTAINER,
+    onSecondaryContainer = DARK_ON_SECONDARY_CONTAINER,
+    tertiary = DARK_TERTIARY,
+    onTertiary = DARK_ON_TERTIARY,
+    background = DARK_BACKGROUND,
+    onBackground = DARK_ON_BACKGROUND,
+    surface = DARK_BACKGROUND,
+    onSurface = DARK_ON_BACKGROUND,
+    surfaceVariant = DARK_SURFACE_VARIANT,
+    onSurfaceVariant = DARK_ON_SURFACE_VARIANT,
+    outline = DARK_OUTLINE,
 )
 
 /**
@@ -71,8 +158,8 @@ fun SerialSampleTheme(
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        darkTheme -> DarkColors
-        else -> LightColors
+        darkTheme -> DARK_COLORS
+        else -> LIGHT_COLORS
     }
 
     MaterialTheme(

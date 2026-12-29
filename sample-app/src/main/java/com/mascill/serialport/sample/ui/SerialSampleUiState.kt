@@ -1,5 +1,7 @@
 package com.mascill.serialport.sample.ui
 
+import com.mascill.serialport.sample.ui.theme.SampleUiTokens
+
 /**
  * Immutable snapshot of the Compose serial sample screen.
  *
@@ -18,7 +20,9 @@ package com.mascill.serialport.sample.ui
  * @property connectedPort port name of the open session, or `null`
  * @property receivedText accumulated incoming payload text
  * @property sendText payload typed by the user
- * @property sendIntervalMs loop interval kept for form persistence; unused by send
+ * @property sendIntervalMs delay between repeated writes, in milliseconds
+ * @property loopSendEnabled `true` when Send repeats until stopped
+ * @property loopSending `true` while a repeated-send loop is running
  */
 data class SerialSampleUiState(
     val hardwareSerial: String = "",
@@ -29,12 +33,14 @@ data class SerialSampleUiState(
     val selectedPort: String? = null,
     val portsLoading: Boolean = true,
     val baudRates: List<Int> = emptyList(),
-    val selectedBaudIndex: Int = 0,
+    val selectedBaudIndex: Int = SampleUiTokens.FIRST_INDEX,
     val manualPort: String = "",
     val dockMode: Boolean = false,
     val connected: Boolean = false,
     val connectedPort: String? = null,
     val receivedText: String = "",
     val sendText: String = "",
-    val sendIntervalMs: String = "500",
+    val sendIntervalMs: String = SampleUiTokens.DEFAULT_INTERVAL_TEXT,
+    val loopSendEnabled: Boolean = false,
+    val loopSending: Boolean = false,
 )

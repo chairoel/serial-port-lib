@@ -40,8 +40,13 @@
     <string name="manual_port_hint">nama tanpa /dev/</string>
     <string name="select_port">Pilih port</string>
     <string name="interval_label">Interval</string>
+    <string name="loop_send">Kirim berulang</string>
+    <string name="stop_send">Stop</string>
     <string name="terminal_empty">Belum ada data masuk</string>
-    <string name="connection_section">Koneksi</string>
+    <string name="tab_config">Koneksi</string>
+    <string name="tab_send">Kirim data</string>
+    <string name="port_label">Port</string>
+    <string name="payload_label">Data kirim</string>
     <string name="ports_loading">Memuat port…</string>
     <string name="no_ports">Tidak ada port</string>
 </resources>

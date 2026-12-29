@@ -33,6 +33,7 @@ class MainActivity : ComponentActivity() {
                 SerialSampleScreen(
                     viewModel = viewModel,
                     onOpenClassic = {
+                        viewModel.stopLoopSend()
                         viewModel.disconnect()
                         startActivity(Intent(this, ClassicMainActivity::class.java))
                     },
@@ -41,8 +42,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Saves the send form when the screen leaves the foreground. */
+    /** Stops repeated send and saves the form when the screen leaves the foreground. */
     override fun onPause() {
+        viewModel.stopLoopSend()
         viewModel.persistForm()
         super.onPause()
     }

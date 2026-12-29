@@ -10,6 +10,9 @@ import com.mascill.serialport.SerialModuleAccess
 import com.mascill.serialport.sample.AssistBean
 import com.mascill.serialport.sample.AssistFormStore
 import com.mascill.serialport.sample.R
+import com.mascill.serialport.sample.ui.theme.SampleUiTokens
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -17,7 +20,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+/** Buffer size for one-shot UI messages. */
+private const val MESSAGE_BUFFER_CAPACITY = 8
+
+/** Maximum digit count accepted by the interval field. */
+private const val MAX_INTERVAL_DIGITS = 8
+
+/** Default loop-send delay used when the interval field cannot be parsed. */
+private const val DEFAULT_INTERVAL_MS = 500L
+
+/** Smallest loop-send delay after parsing, in milliseconds. */
+private const val MIN_INTERVAL_MS = 1L
 
 /**
  * Holds serial-sample state for the Compose [com.mascill.serialport.sample.MainActivity].
@@ -33,7 +49,9 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
     private val formStore = AssistFormStore(application)
 
     private val baudRates = BaudRate.entries.map { it.bps }
-    private val defaultBaudIndex = BaudRate.entries.indexOf(BaudRate.B115200).coerceAtLeast(0)
+    private val defaultBaudIndex =
+        BaudRate.entries.indexOf(BaudRate.B115200).coerceAtLeast(SampleUiTokens.FIRST_INDEX)
+    private var loopSendJob: Job? = null
 
     private val _uiState = MutableStateFlow(
         SerialSampleUiState(
@@ -46,7 +64,9 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
     /** Current screen state. Collect from the Compose UI on the main thread. */
     val uiState: StateFlow<SerialSampleUiState> = _uiState.asStateFlow()
 
-    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    private val _messages = MutableSharedFlow<String>(
+        extraBufferCapacity = MESSAGE_BUFFER_CAPACITY,
+    )
 
     /** One-shot user messages such as connect or send results. */
     val messages: SharedFlow<String> = _messages.asSharedFlow()
@@ -179,7 +199,7 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
      * @param index index into [SerialSampleUiState.baudRates]
      */
     fun selectBaudIndex(index: Int) {
-        val clamped = index.coerceIn(0, baudRates.lastIndex)
+        val clamped = index.coerceIn(SampleUiTokens.FIRST_INDEX, baudRates.lastIndex)
         _uiState.update { it.copy(selectedBaudIndex = clamped) }
         formStore.saveBaudIndex(clamped)
     }
@@ -196,16 +216,38 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
     /**
      * Updates the persisted interval field.
      *
-     * The original sample stored this value; send still writes once per tap.
+     * Used as the delay between writes while [SerialSampleUiState.loopSendEnabled]
+     * is `true`. A running loop picks up the new value on the next wait.
      *
-     * @param value interval text, typically milliseconds
+     * @param value interval text, in milliseconds
      */
     fun updateSendInterval(value: String) {
-        _uiState.update { it.copy(sendIntervalMs = value.filter { ch -> ch.isDigit() }.take(8)) }
+        _uiState.update {
+            it.copy(
+                sendIntervalMs = value.filter { ch -> ch.isDigit() }
+                    .take(MAX_INTERVAL_DIGITS),
+            )
+        }
     }
 
-    /** Clears the incoming terminal and the send field. */
+    /**
+     * Turns repeated send on or off.
+     *
+     * Turning it off stops a running loop. Turning it on does not start sending
+     * until [send] is tapped.
+     *
+     * @param enabled `true` to make [send] repeat at [SerialSampleUiState.sendIntervalMs]
+     */
+    fun setLoopSendEnabled(enabled: Boolean) {
+        if (!enabled) {
+            stopLoopSend()
+        }
+        _uiState.update { it.copy(loopSendEnabled = enabled) }
+    }
+
+    /** Clears the incoming terminal and the send field. Stops a running loop first. */
     fun clearIo() {
+        stopLoopSend()
         _uiState.update { it.copy(receivedText = "", sendText = "") }
     }
 
@@ -232,9 +274,9 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
                 emitMessage("Port tidak ditemukan")
                 return@launch
             }
-            val baud = BaudRate.entries.getOrElse(state.selectedBaudIndex) { BaudRate.B115200 }
+            val baud = BaudRate.entries.getOrElse(state.selectedBaudIndex) { _ -> BaudRate.B115200 }
             serialAccess.connect(selectedName, baud, Parity.NONE)
-                .onSuccess {
+                .onSuccess { _ ->
                     _uiState.update {
                         it.copy(connected = true, connectedPort = selectedName)
                     }
@@ -253,18 +295,31 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
      * Safe to call when already disconnected. Does not block.
      */
     fun disconnect() {
+        stopLoopSend()
         serialAccess.disconnect()
         _uiState.update { it.copy(connected = false, connectedPort = null) }
     }
 
     /**
-     * Writes [SerialSampleUiState.sendText] to the open port.
+     * Sends [SerialSampleUiState.sendText] once, or starts/stops repeated send.
      *
-     * Emits a message when the port is closed or the write fails.
+     * When [SerialSampleUiState.loopSendEnabled] is `false`, writes once.
+     * When it is `true`, the first tap starts a loop that writes, then waits
+     * [SerialSampleUiState.sendIntervalMs]; the next tap stops the loop.
+     * Emits a message when the port is closed or a write fails.
      */
     fun send() {
         if (!serialAccess.isConnected) {
             emitMessage("Port belum terhubung")
+            return
+        }
+        if (_uiState.value.loopSendEnabled) {
+            if (_uiState.value.loopSending) {
+                stopLoopSend()
+                emitMessage("Kirim berulang dihentikan")
+            } else {
+                startLoopSend()
+            }
             return
         }
         val data = _uiState.value.sendText
@@ -272,6 +327,19 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
             serialAccess.sendDataText(data)
                 .onSuccess { emitMessage("Kirim berhasil") }
                 .onFailure { emitMessage(it.message ?: "Kirim gagal") }
+        }
+    }
+
+    /**
+     * Stops a running repeated-send loop.
+     *
+     * Safe to call when no loop is active. Does not disconnect the port.
+     */
+    fun stopLoopSend() {
+        loopSendJob?.cancel()
+        loopSendJob = null
+        if (_uiState.value.loopSending) {
+            _uiState.update { it.copy(loopSending = false) }
         }
     }
 
@@ -291,9 +359,53 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
     }
 
     override fun onCleared() {
+        stopLoopSend()
         persistForm()
         serialAccess.disconnect()
         super.onCleared()
+    }
+
+    /**
+     * Starts writing [SerialSampleUiState.sendText] until [stopLoopSend] or a failure.
+     *
+     * The first write happens immediately. Later writes wait [resolveIntervalMs].
+     */
+    private fun startLoopSend() {
+        if (loopSendJob?.isActive == true) return
+        loopSendJob = viewModelScope.launch {
+            _uiState.update { it.copy(loopSending = true) }
+            emitMessage("Kirim berulang dimulai")
+            try {
+                while (isActive && serialAccess.isConnected) {
+                    val result = serialAccess.sendDataText(_uiState.value.sendText)
+                    if (result.isFailure) {
+                        emitMessage(result.exceptionOrNull()?.message ?: "Kirim gagal")
+                        break
+                    }
+                    delay(resolveIntervalMs())
+                }
+            } finally {
+                loopSendJob = null
+                _uiState.update { it.copy(loopSending = false) }
+            }
+        }
+    }
+
+    /**
+     * Parses [SerialSampleUiState.sendIntervalMs] for the loop wait.
+     *
+     * Blank or invalid text falls back to 500 ms. Zero is raised to 1 ms so the
+     * loop cannot spin without delay.
+     *
+     * @return delay in milliseconds, at least 1
+     */
+    private fun resolveIntervalMs(): Long {
+        val parsed = _uiState.value.sendIntervalMs.toLongOrNull()
+        return when {
+            parsed == null -> DEFAULT_INTERVAL_MS
+            parsed < MIN_INTERVAL_MS -> MIN_INTERVAL_MS
+            else -> parsed
+        }
     }
 
     private fun restoreForm() {
@@ -301,7 +413,7 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
         _uiState.update {
             it.copy(
                 sendText = data.getSendA(),
-                sendIntervalMs = data.sTimeA.ifBlank { "500" },
+                sendIntervalMs = data.sTimeA.ifBlank { SampleUiTokens.DEFAULT_INTERVAL_TEXT },
             )
         }
     }
