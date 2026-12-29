@@ -1,6 +1,7 @@
 package com.mascill.serialport.sample.ui
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.mascill.serialport.BaudRate
@@ -39,11 +40,30 @@ private const val MIN_INTERVAL_MS = 1L
 private const val MAX_TERMINAL_LINES = 500
 
 /**
+ * Longest time a write may keep the post-TX noise window open, in milliseconds.
+ *
+ * Covers a slow write of a large payload. [TX_NOISE_SETTLE_MS] replaces this
+ * after the write finishes.
+ */
+private const val TX_NOISE_HOLD_MS = 5_000L
+
+/**
+ * Time after a write during which non-text RX is treated as line noise, in
+ * milliseconds.
+ *
+ * `ttysWK2` on the sample device returns a different NUL/control burst after
+ * every identical write. Real text replies and TX/RX loopback still appear.
+ */
+private const val TX_NOISE_SETTLE_MS = 500L
+
+/**
  * Holds serial-sample state for the Compose [com.mascill.serialport.sample.MainActivity].
  *
  * Owns one [SerialModuleAccess] session. Incoming bytes are collected on
  * [viewModelScope] and appended to the terminal while connected. Successful
- * writes are appended as TX lines. Safe to keep across configuration changes;
+ * writes are appended as TX lines. Non-text RX that arrives during or just
+ * after a write is omitted, because that burst changes even when the TX
+ * payload stays the same. Safe to keep across configuration changes;
  * [onCleared] disconnects the port.
  */
 class SerialSampleViewModel(application: Application) : AndroidViewModel(application) {
@@ -56,6 +76,12 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
     private val defaultBaudIndex =
         BaudRate.entries.indexOf(BaudRate.B115200).coerceAtLeast(SampleUiTokens.FIRST_INDEX)
     private var loopSendJob: Job? = null
+
+    /** Last bytes written by [send] or the loop, used to keep TX/RX loopback visible. */
+    private var lastTxPayload: ByteArray = ByteArray(0)
+
+    /** [SystemClock.elapsedRealtime] deadline until which non-text RX after TX is ignored. */
+    private var ignoreNoisyRxUntilMs: Long = 0L
 
     private val _uiState = MutableStateFlow(
         SerialSampleUiState(
@@ -81,7 +107,7 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
         loadPorts()
         viewModelScope.launch {
             serialAccess.incoming.collect { payload ->
-                if (_uiState.value.connected) {
+                if (_uiState.value.connected && shouldDisplayRx(payload)) {
                     appendTerminal(TerminalDirection.RX, payload)
                 }
             }
@@ -299,6 +325,7 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
     fun disconnect() {
         stopLoopSend()
         serialAccess.disconnect()
+        ignoreNoisyRxUntilMs = 0L
         _uiState.update { it.copy(connected = false, connectedPort = null) }
     }
 
@@ -326,12 +353,18 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
         }
         val data = _uiState.value.sendText
         viewModelScope.launch {
+            val payload = data.toByteArray(Charsets.UTF_8)
+            beginTxNoiseWindow(payload)
             serialAccess.sendDataText(data)
                 .onSuccess {
-                    appendTerminal(TerminalDirection.TX, data.toByteArray(Charsets.UTF_8))
+                    finishTxNoiseWindow()
+                    appendTerminal(TerminalDirection.TX, payload)
                     emitMessage("Kirim berhasil")
                 }
-                .onFailure { emitMessage(it.message ?: "Kirim gagal") }
+                .onFailure {
+                    finishTxNoiseWindow()
+                    emitMessage(it.message ?: "Kirim gagal")
+                }
         }
     }
 
@@ -382,13 +415,16 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
             emitMessage("Kirim berulang dimulai")
             try {
                 while (isActive && serialAccess.isConnected) {
-                    val payload = _uiState.value.sendText
-                    val result = serialAccess.sendDataText(payload)
+                    val text = _uiState.value.sendText
+                    val payload = text.toByteArray(Charsets.UTF_8)
+                    beginTxNoiseWindow(payload)
+                    val result = serialAccess.sendDataText(text)
+                    finishTxNoiseWindow()
                     if (result.isFailure) {
                         emitMessage(result.exceptionOrNull()?.message ?: "Kirim gagal")
                         break
                     }
-                    appendTerminal(TerminalDirection.TX, payload.toByteArray(Charsets.UTF_8))
+                    appendTerminal(TerminalDirection.TX, payload)
                     delay(resolveIntervalMs())
                 }
             } finally {
@@ -423,6 +459,44 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
                 sendIntervalMs = data.sTimeA.ifBlank { SampleUiTokens.DEFAULT_INTERVAL_TEXT },
             )
         }
+    }
+
+    /**
+     * Opens the post-TX window that hides unstable non-text RX.
+     *
+     * Call immediately before the write so noise that arrives during TX is
+     * already covered.
+     *
+     * @param payload bytes about to be written
+     */
+    private fun beginTxNoiseWindow(payload: ByteArray) {
+        lastTxPayload = payload
+        ignoreNoisyRxUntilMs = SystemClock.elapsedRealtime() + TX_NOISE_HOLD_MS
+    }
+
+    /**
+     * Shortens the post-TX noise window after the write finishes.
+     *
+     * Safe to call after both success and failure.
+     */
+    private fun finishTxNoiseWindow() {
+        ignoreNoisyRxUntilMs = SystemClock.elapsedRealtime() + TX_NOISE_SETTLE_MS
+    }
+
+    /**
+     * Returns whether [payload] should appear as an RX line.
+     *
+     * Outside the post-TX window every chunk is shown. Inside the window, TX/RX
+     * loopback and printable text are kept, and changing control-byte bursts
+     * are dropped.
+     *
+     * @param payload bytes read from the open port
+     * @return `true` when the terminal should append an RX line
+     */
+    private fun shouldDisplayRx(payload: ByteArray): Boolean {
+        if (SystemClock.elapsedRealtime() > ignoreNoisyRxUntilMs) return true
+        if (payload.contentEquals(lastTxPayload)) return true
+        return isPrintableSerialPayload(payload)
     }
 
     /**
