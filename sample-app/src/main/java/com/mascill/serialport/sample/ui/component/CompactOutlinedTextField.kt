@@ -44,6 +44,9 @@ private val FIELD_BORDER_FOCUSED = 2.dp
 /** Horizontal padding inside compact outlined fields. */
 private val FIELD_HORIZONTAL_PADDING = 12.dp
 
+/** End inset that keeps a dropdown arrow close to the field edge. */
+private val FIELD_TRAILING_ICON_END_PADDING = 4.dp
+
 /** Start inset that places the notched field label on the border. */
 private val FIELD_LABEL_START_PADDING = 10.dp
 
@@ -64,7 +67,7 @@ private val COMPACT_TEXT_FIELD_SHAPE = RoundedCornerShape(COMPACT_FIELD_CORNER)
  *
  * The label stays on the rounded outline, matching a notched Material field
  * without restoring the default 56.dp height. [placeholder] is shown while
- * [value] is empty.
+ * [value] is empty. A [trailingIcon] sits near the right edge of the field.
  *
  * @param value current field text
  * @param onValueChange called when the user edits the text
@@ -127,7 +130,14 @@ internal fun CompactOutlinedTextField(
                     color = borderColor,
                     shape = COMPACT_TEXT_FIELD_SHAPE,
                 )
-                .padding(horizontal = FIELD_HORIZONTAL_PADDING),
+                .padding(
+                    start = FIELD_HORIZONTAL_PADDING,
+                    end = if (trailingIcon != null) {
+                        FIELD_TRAILING_ICON_END_PADDING
+                    } else {
+                        FIELD_HORIZONTAL_PADDING
+                    },
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BasicTextField(
