@@ -23,6 +23,7 @@ import com.mascill.serialport.sample.ui.theme.SampleUiTokens
  * @property sendIntervalMs delay between repeated writes, in milliseconds
  * @property loopSendEnabled `true` when Send repeats until stopped
  * @property loopSending `true` while a repeated-send loop is running
+ * @property canSend `true` when the port is open and [sendText] is not empty
  */
 data class SerialSampleUiState(
     val hardwareSerial: String = "",
@@ -43,4 +44,13 @@ data class SerialSampleUiState(
     val sendIntervalMs: String = SampleUiTokens.DEFAULT_INTERVAL_TEXT,
     val loopSendEnabled: Boolean = false,
     val loopSending: Boolean = false,
-)
+) {
+    /**
+     * `true` when Send may write [sendText].
+     *
+     * Requires an open session and a non-empty payload. A running loop still
+     * uses Stop, which does not depend on this flag.
+     */
+    val canSend: Boolean
+        get() = connected && sendText.isNotEmpty()
+}

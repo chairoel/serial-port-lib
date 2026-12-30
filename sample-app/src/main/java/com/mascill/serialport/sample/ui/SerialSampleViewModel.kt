@@ -373,6 +373,8 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
      * When [SerialSampleUiState.loopSendEnabled] is `false`, writes once.
      * When it is `true`, the first tap starts a loop that writes, then waits
      * [SerialSampleUiState.sendIntervalMs]; the next tap stops the loop.
+     * Does nothing when [SerialSampleUiState.sendText] is empty, except stopping
+     * a loop that is already running.
      * Emits a message when the port is closed or a write fails.
      */
     fun send() {
@@ -384,12 +386,15 @@ class SerialSampleViewModel(application: Application) : AndroidViewModel(applica
             if (_uiState.value.loopSending) {
                 stopLoopSend()
                 emitMessage("Kirim berulang dihentikan")
-            } else {
+            } else if (_uiState.value.canSend) {
                 startLoopSend()
             }
             return
         }
         val data = _uiState.value.sendText
+        if (data.isEmpty()) {
+            return
+        }
         viewModelScope.launch {
             val payload = data.toByteArray(Charsets.UTF_8)
             beginTxNoiseWindow(payload)

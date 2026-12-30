@@ -55,7 +55,7 @@ internal fun SendTab(
             SendSection(state = state, viewModel = viewModel)
         }
         SendActionButton(
-            connected = state.connected,
+            canSend = state.canSend,
             loopSending = state.loopSending,
             onSend = viewModel::send,
             modifier = Modifier.fillMaxWidth(),
@@ -127,14 +127,17 @@ private fun SendSection(
 /**
  * Starts a one-shot or repeated send, or stops a running loop.
  *
- * @param connected `true` when the port is open
+ * Send stays disabled until [canSend] is `true`. Stop stays enabled while a
+ * loop is running so the user can halt writes even if the payload is cleared.
+ *
+ * @param canSend `true` when the port is open and the payload is not empty
  * @param loopSending `true` while repeated send is running
  * @param onSend starts, repeats, or stops sending
  * @param modifier layout modifier from the parent row or column
  */
 @Composable
 private fun SendActionButton(
-    connected: Boolean,
+    canSend: Boolean,
     loopSending: Boolean,
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
@@ -149,7 +152,7 @@ private fun SendActionButton(
     } else {
         Button(
             onClick = onSend,
-            enabled = connected,
+            enabled = canSend,
             modifier = modifier,
         ) {
             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null)
