@@ -40,6 +40,9 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 
     // Artefak untuk publish (JitPack)
     publishing {
@@ -50,8 +53,15 @@ android {
     }
 }
 
+//kotlin {
+//    explicitApi()
+//}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
+    api(libs.kotlinx.coroutines.android)
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }
 
 version = (findProperty("VERSION_NAME") ?: "0.0.0").toString()

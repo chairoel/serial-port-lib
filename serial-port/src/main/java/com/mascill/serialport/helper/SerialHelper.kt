@@ -1,6 +1,6 @@
 package com.mascill.serialport.helper
 
-import com.mascill.serialport.SerialPort
+import com.mascill.serialport.access.SerialPort
 import com.mascill.serialport.helper.thread.ReadThread
 import com.mascill.serialport.helper.thread.SendThread
 import java.io.File
@@ -15,7 +15,7 @@ import java.security.InvalidParameterException
  *
  * 串口辅助工具类 (Serial port auxiliary tools)
  *
- * Subclasses implement [onDataReceived]. Prefer [com.mascill.serialport.access.SerialModuleAccess]
+ * Subclasses implement [onDataReceived]. Prefer [com.mascill.serialport.SerialModuleAccess]
  * for new consumers.
  *
  * @param sPort absolute device path, for example `/dev/ttyS1`
@@ -27,7 +27,7 @@ import java.security.InvalidParameterException
  * <li><a href ="https://github.com/chairoel">2. Chairul Amri (Translator)</a> 2015-09-01</li>
  */
 
-abstract class SerialHelper @JvmOverloads constructor(
+internal abstract class SerialHelper @JvmOverloads constructor(
     private var sPort: String = "/dev/tty",
     private var iBaudRate: Int = 115200
 ) {
@@ -92,10 +92,17 @@ abstract class SerialHelper @JvmOverloads constructor(
     /**
      * Stops the read and send threads and closes the native port.
      *
-     * Safe to call when the port is already closed.
+     * Waits up to [READ_JOIN_TIMEOUT_MS] milliseconds for the read thread to exit before
+     * the descriptor is closed. Does not wait when called from the read thread itself.
+     *
+     * Safe to call when the port is already closed, and from multiple threads.
      */
+    @Synchronized
     fun close() {
-        mReadThread?.stopReading()
+        mReadThread?.let { reader ->
+            reader.stopReading()
+            if (reader !== Thread.currentThread()) reader.join(READ_JOIN_TIMEOUT_MS)
+        }
         mReadThread = null
 
         destroySend()
@@ -318,4 +325,9 @@ abstract class SerialHelper @JvmOverloads constructor(
      * @param comRecData received buffer including the port-index byte
      */
     protected abstract fun onDataReceived(comRecData: ByteArray)
+
+    private companion object {
+        /** Longest [close] waits for the read thread, in milliseconds. */
+        const val READ_JOIN_TIMEOUT_MS = 500L
+    }
 }

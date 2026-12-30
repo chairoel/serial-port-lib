@@ -28,7 +28,7 @@ import java.io.InputStreamReader
  */
 
 
-object ShellUtils {
+internal object ShellUtils {
 
     /** Root command */
     const val COMMAND_SU = "su"

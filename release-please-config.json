@@ -4,7 +4,8 @@
       "release-type": "simple",
       "include-component-in-tag": false,
       "extra-files": ["gradle.properties"],
-      "exclude-paths": ["sample-app", "docs", ".github"]
+      "exclude-paths": ["sample-app", "docs", ".github"],
+      "bump-minor-pre-major": true
     }
   },
   "changelog-sections": [

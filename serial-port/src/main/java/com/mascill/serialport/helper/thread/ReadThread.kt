@@ -9,7 +9,7 @@ package com.mascill.serialport.helper.thread
  * @param nPort port index written as the first byte of each delivered buffer
  * @param onDataReceived invoked on this thread with each framed buffer
  */
-class ReadThread(
+internal class ReadThread(
     private val inputProvider: () -> java.io.InputStream?,
     private val nPort: Byte,
     private val onDataReceived: (ByteArray) -> Unit
@@ -23,16 +23,22 @@ class ReadThread(
     /**
      * Reads until [stopReading], interrupt, or a read error.
      *
-     * A missing input stream or any [Throwable] ends the thread. Blocking `read` is not
-     * guaranteed to wake on [interrupt].
+     * `read` is called only after `available` reports data. A native `read` on a quiet port
+     * does not wake on [interrupt] or when the descriptor is closed, so the thread polls
+     * instead of blocking there.
+     *
+     * A missing input stream or any [Throwable] ends the thread.
      */
     override fun run() {
         super.run()
-        while (!isInterrupted) {
-            try {
-                if (!readFlag) break
+        val buffer = ByteArray(1024)
+        try {
+            while (readFlag && !isInterrupted) {
                 val input = inputProvider() ?: return
-                val buffer = ByteArray(1024)
+                if (input.available() <= 0) {
+                    sleep(IDLE_POLL_MS)
+                    continue
+                }
                 val size = input.read(buffer)
                 if (size > 0) {
                     val bRec = ByteArray(size + 1)
@@ -41,10 +47,11 @@ class ReadThread(
                     onDataReceived(bRec)
                 }
                 sleep(50)
-            } catch (e: Throwable) {
-                e.printStackTrace()
-                return
             }
+        } catch (_: InterruptedException) {
+            // stopReading() interrupted a sleep.
+        } catch (e: Throwable) {
+            e.printStackTrace()
         }
     }
 
@@ -57,5 +64,10 @@ class ReadThread(
     fun stopReading() {
         readFlag = false
         interrupt()
+    }
+
+    private companion object {
+        /** Wait between `available` checks while the port is quiet, in milliseconds. */
+        const val IDLE_POLL_MS = 10L
     }
 }

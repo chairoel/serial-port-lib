@@ -1,14 +1,9 @@
-package com.mascill.serialport.helper
+package com.mascill.serialport.sample
 
 import java.io.Serializable
 
 /**
  * Serializable snapshot of the sample-app send form: text or hex payloads and loop delays.
- *
- * @author
- * <p>
- * <li><a>1. benjaminwan</a></li>
- * <li><a href ="https://github.com/chairoel">2. Chairul Amri (Translator)</a> 2015-09-01</li>
  */
 class AssistBean : Serializable {
     companion object {
