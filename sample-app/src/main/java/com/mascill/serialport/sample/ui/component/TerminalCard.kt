@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -88,12 +89,16 @@ private const val TERMINAL_FILTER_SELECTED_ALPHA = 0.22f
 /** Text alpha of an unselected filter chip. */
 private const val TERMINAL_FILTER_IDLE_ALPHA = 0.72f
 
+/** Each terminal payload stays on one line and scrolls horizontally. */
+private const val TERMINAL_LINE_MAX_LINES = 1
+
 /**
  * Serial monitor for payloads written to and read from the open port.
  *
- * Auto-scrolls to the latest visible line. The header can show every row, only
- * TX, or only RX. [onClear] also clears the send field, matching the original
- * sample, and does not reset the current filter.
+ * Auto-scrolls to the latest visible line. Long rows stay on one line and can
+ * be scrolled horizontally. The header can show every row, only TX, or only RX.
+ * [onClear] also clears the send field, matching the original sample, and does
+ * not reset the current filter.
  *
  * @param lines sent and received terminal lines, oldest first
  * @param onClear clears terminal and send input
@@ -108,9 +113,10 @@ internal fun TerminalCard(
     var filterName by rememberSaveable { mutableStateOf(TerminalFilter.ALL.name) }
     val filter = TerminalFilter.valueOf(filterName)
     val visibleLines = lines.matching(filter)
-    val scrollState = rememberScrollState()
+    val verticalScrollState = rememberScrollState()
+    val horizontalScrollState = rememberScrollState()
     LaunchedEffect(visibleLines.size, visibleLines.lastOrNull()?.text, filterName) {
-        scrollState.animateScrollTo(scrollState.maxValue)
+        verticalScrollState.animateScrollTo(verticalScrollState.maxValue)
     }
 
     Card(
@@ -132,7 +138,7 @@ internal fun TerminalCard(
                         end = SampleUiTokens.SPACE_LG,
                         bottom = SampleUiTokens.SPACE_SM,
                     )
-                    .verticalScroll(scrollState),
+                    .verticalScroll(verticalScrollState),
             ) {
                 if (visibleLines.isEmpty()) {
                     Text(
@@ -142,7 +148,10 @@ internal fun TerminalCard(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(SampleUiTokens.SPACE_XS)) {
+                    Column(
+                        modifier = Modifier.horizontalScroll(horizontalScrollState),
+                        verticalArrangement = Arrangement.spacedBy(SampleUiTokens.SPACE_XS),
+                    ) {
                         visibleLines.forEach { line ->
                             TerminalLineRow(line)
                         }
@@ -287,13 +296,15 @@ private fun emptyMessageRes(noLines: Boolean, filter: TerminalFilter): Int = whe
 /**
  * One TX or RX row in the serial monitor.
  *
+ * The payload stays on a single line so a long row can be read with the
+ * terminal's horizontal scroll.
+ *
  * @param line formatted payload and its direction
  */
 @Composable
 private fun TerminalLineRow(line: TerminalLine) {
     val sent = line.direction == TerminalDirection.TX
     Row(
-        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(SampleUiTokens.SPACE_SM),
         verticalAlignment = Alignment.Top,
     ) {
@@ -309,7 +320,8 @@ private fun TerminalLineRow(line: TerminalLine) {
             color = if (sent) TERMINAL_TX else TERMINAL_RX,
             fontFamily = FontFamily.Monospace,
             style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(SampleUiTokens.FILL_WEIGHT),
+            maxLines = TERMINAL_LINE_MAX_LINES,
+            softWrap = false,
         )
     }
 }
