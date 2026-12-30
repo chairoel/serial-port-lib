@@ -1,11 +1,13 @@
 package com.mascill.serialport.sample.ui.component
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,15 +16,17 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import com.mascill.serialport.sample.R
 import com.mascill.serialport.sample.ui.TerminalDirection
 import com.mascill.serialport.sample.ui.TerminalLine
@@ -42,6 +46,12 @@ private val TERMINAL_RX = Color(0xFFD7F5F1)
 
 /** Sent payload color on the serial monitor. */
 private val TERMINAL_TX = Color(0xFFFFD59A)
+
+/** Compact height of the terminal title row. */
+private val TERMINAL_HEADER_HEIGHT = 40.dp
+
+/** Corner radius of the compact Clear action. */
+private val TERMINAL_CLEAR_CORNER = 8.dp
 
 /**
  * Serial monitor for payloads written to and read from the open port.
@@ -70,32 +80,14 @@ internal fun TerminalCard(
         colors = CardDefaults.cardColors(containerColor = TERMINAL_BACKGROUND),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = SampleUiTokens.SPACE_LG,
-                        end = SampleUiTokens.SPACE_SM,
-                        top = SampleUiTokens.SPACE_SM,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.terminal_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = TERMINAL_ACCENT,
-                    modifier = Modifier.weight(SampleUiTokens.FILL_WEIGHT),
-                )
-                TextButton(onClick = onClear) {
-                    Text(stringResource(R.string.clear), color = TERMINAL_ACCENT)
-                }
-            }
+            TerminalHeader(onClear = onClear)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(
-                        horizontal = SampleUiTokens.SPACE_LG,
-                        vertical = SampleUiTokens.SPACE_SM,
+                        start = SampleUiTokens.SPACE_LG,
+                        end = SampleUiTokens.SPACE_LG,
+                        bottom = SampleUiTokens.SPACE_SM,
                     )
                     .verticalScroll(scrollState),
             ) {
@@ -115,6 +107,47 @@ internal fun TerminalCard(
                 }
             }
         }
+    }
+}
+
+/**
+ * Compact title row for the serial monitor.
+ *
+ * Height stays at [TERMINAL_HEADER_HEIGHT] so the payload area keeps the
+ * remaining card space. [onClear] runs when the Clear label is tapped.
+ *
+ * @param onClear clears terminal and send input
+ */
+@Composable
+private fun TerminalHeader(onClear: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(TERMINAL_HEADER_HEIGHT)
+            .padding(
+                start = SampleUiTokens.SPACE_LG,
+                end = SampleUiTokens.SPACE_SM,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.terminal_title),
+            style = MaterialTheme.typography.titleSmall,
+            color = TERMINAL_ACCENT,
+            modifier = Modifier.weight(SampleUiTokens.FILL_WEIGHT),
+        )
+        Text(
+            text = stringResource(R.string.clear),
+            color = TERMINAL_ACCENT,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier
+                .clip(RoundedCornerShape(TERMINAL_CLEAR_CORNER))
+                .clickable(onClick = onClear, role = Role.Button)
+                .padding(
+                    horizontal = SampleUiTokens.SPACE_SM,
+                    vertical = SampleUiTokens.SPACE_XS,
+                ),
+        )
     }
 }
 
