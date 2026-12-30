@@ -49,10 +49,10 @@ private val WIDE_LAYOUT_MIN_WIDTH = 720.dp
 private val NARROW_TERMINAL_HEIGHT = 240.dp
 
 /** Wide-layout weight of the terminal pane. */
-private const val TERMINAL_PANE_WEIGHT = 1.15f
+private const val TERMINAL_PANE_WEIGHT = 1.4f
 
 /** Wide-layout weight of the tabbed control pane. */
-private const val CONTROLS_PANE_WEIGHT = 0.85f
+private const val CONTROLS_PANE_WEIGHT = 0.6f
 
 /**
  * Modern Material 3 layout for the serial sample.

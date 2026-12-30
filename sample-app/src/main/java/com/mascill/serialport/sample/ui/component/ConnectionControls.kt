@@ -19,10 +19,10 @@ import com.mascill.serialport.sample.ui.SerialSampleViewModel
 import com.mascill.serialport.sample.ui.theme.SampleUiTokens
 
 /** Connection-row weight of the port dropdown. */
-private const val PORT_DROPDOWN_WEIGHT = 1.2f
+private const val PORT_DROPDOWN_WEIGHT = 1.1f
 
 /** Connection-row weight of the baud dropdown. */
-private const val BAUD_DROPDOWN_WEIGHT = 0.8f
+private const val BAUD_DROPDOWN_WEIGHT = 0.9f
 
 /**
  * Connection tab body with a pinned connect action.
