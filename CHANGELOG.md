@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.4.0](https://github.com/chairoel/serial-port-lib/compare/v0.3.0...v0.4.0) (2026-12-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* **serial-port:** SerialModuleAccess is now a suspend and Flow API in com.mascill.serialport. SerialHelper, SerialControl, BaudRates, ParityOptions, and the old callback connect methods are no longer public.
+
+### Features
+
+* **sample-app:** replace the launcher with a Compose screen ([cd6831c](https://github.com/chairoel/serial-port-lib/commit/cd6831cdbaf936a6f1499b0d07e0ffb126718ec7))
+* **serial-port:** add DeviceInfo for the device hardware serial ([fae9b94](https://github.com/chairoel/serial-port-lib/commit/fae9b9418e84c89a3ad95cbfa676a3f9b1491653))
+* **serial-port:** expose only the suspend serial session API ([3ff480c](https://github.com/chairoel/serial-port-lib/commit/3ff480c99702e2a508cc87b9c9de5827693bab86))
+
+
+### Bug Fixes
+
+* **serial-port:** close the port off the caller thread on disconnect ([df1b1ea](https://github.com/chairoel/serial-port-lib/commit/df1b1ea9161ae4d43a2dfe58db362f8f33d31079))
+* **serial-port:** keep SerialPort and mFd in consumer rules ([70818df](https://github.com/chairoel/serial-port-lib/commit/70818dfebff448adec20bffe68f9619cefd5e9a1))
+* **serial-port:** stop pending work when disconnect is called ([e409e87](https://github.com/chairoel/serial-port-lib/commit/e409e870b611ae7c95716f78fc1ce0d663a032a2))
+* **serial-port:** stop the read thread before closing the port ([42d4f58](https://github.com/chairoel/serial-port-lib/commit/42d4f588f3fe38f9e749ec41188c75c9da4db110))
+
+
+### Refactors
+
+* **serial-port:** drop redundant public modifier from DeviceInfo ([91402f0](https://github.com/chairoel/serial-port-lib/commit/91402f014e0058a919b5fec834fd993d79c2a9a2))
+
 ## [0.3.0](https://github.com/chairoel/serial-port-lib/compare/v0.2.17...v0.3.0) (2026-12-23)
 
 
