@@ -37,6 +37,8 @@
     <string name="terminal_title">Terminal</string>
     <string name="terminal_tx">TX</string>
     <string name="terminal_rx">RX</string>
+    <string name="terminal_filter_all">All</string>
+    <string name="terminal_filter">Filter terminal</string>
     <string name="send_payload">Kirim data</string>
     <string name="baud_rate">Baud rate</string>
     <string name="manual_port">Port manual</string>
@@ -46,6 +48,8 @@
     <string name="loop_send">Kirim berulang</string>
     <string name="stop_send">Stop</string>
     <string name="terminal_empty">Belum ada data kirim atau terima</string>
+    <string name="terminal_empty_tx">Belum ada data kirim</string>
+    <string name="terminal_empty_rx">Belum ada data terima</string>
     <string name="tab_config">Koneksi</string>
     <string name="tab_send">Kirim data</string>
     <string name="port_label">Port</string>
